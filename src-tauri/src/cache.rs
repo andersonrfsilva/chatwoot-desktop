@@ -1,7 +1,9 @@
 use super::{AuthResult, Sessions, valid_id};
 use crate::http::Resource;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{fs, io, os::unix::fs::{DirBuilderExt, MetadataExt}, path::{Path, PathBuf}, sync::Arc};
+use std::{fs, io, path::{Path, PathBuf}, sync::Arc};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use tokio::sync::Mutex;
 
 pub(super) const PURGE_WARNING: &str = "Não foi possível limpar os cursores locais.";
@@ -58,13 +60,27 @@ pub(crate) fn scoped_directory(mut root: PathBuf, origin: &str) -> PathBuf {
 }
 
 fn open(directory: &Path) -> Result<Connection, ()> {
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(directory).map_err(|_| ())?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.recursive(true).create(directory).map_err(|_| ())?;
     let meta = directory.symlink_metadata().map_err(|_| ())?;
-    if !meta.is_dir() || meta.mode() & 0o077 != 0 { return Err(()); }
+    if !meta.is_dir() { return Err(()); }
+    #[cfg(unix)]
+    if meta.mode() & 0o077 != 0 { return Err(()); }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 { return Err(()); } // FILE_ATTRIBUTE_REPARSE_POINT
+    }
     let path = directory.canonicalize().map_err(|_| ())?.join("cursors.sqlite3");
     let flags = rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
-    if path.try_exists().map_err(|_| ())? {
-        if !path.symlink_metadata().map_err(|_| ())?.is_file() { return Err(()); }
+    let exists = match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        _ => return Err(()),
+    };
+    if exists {
         let db = Connection::open_with_flags(&path, flags).map_err(|_| ())?;
         match db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)) {
             Ok(1) => return Ok(db),
@@ -177,6 +193,7 @@ mod tests {
         assert_eq!(save(&mut open(&dir).unwrap(), key, 9).unwrap(), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn cache_dangling_symlink_cannot_create_external_file() {
         let root = tempfile::tempdir().unwrap();

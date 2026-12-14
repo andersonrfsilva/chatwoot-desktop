@@ -152,7 +152,7 @@ async function testTray() {
       </section>
       <section aria-labelledby="tray">
         <h3 id="tray">Bandeja do sistema</h3>
-        <p>Confira se o ícone aparece no painel do Linux ou na barra de menus do macOS.</p>
+        <p>Confira se o ícone aparece na bandeja do Windows, no painel do Linux ou na barra de menus do macOS.</p>
         <button v-if="desktop" type="button" :aria-disabled="trayBusy" @click="testTray">
           {{ trayVisible ? 'Remover ícone de teste' : 'Mostrar ícone de teste' }}
         </button>
@@ -160,7 +160,7 @@ async function testTray() {
       </section>
       <section aria-labelledby="vault">
         <h3 id="vault">Cofre do sistema</h3>
-        <p>A verificação é manual: confira o Secret Service na sessão gráfica do Linux ou abra o Acesso às Chaves no macOS. O teste não lê nem modifica credenciais.</p>
+        <p>Confira o Gerenciador de Credenciais no Windows, o Secret Service no Linux ou o Acesso às Chaves no macOS. O teste não lê nem modifica credenciais.</p>
       </section>
       <button type="button" @click="$emit('back')">Voltar</button>
     </main>

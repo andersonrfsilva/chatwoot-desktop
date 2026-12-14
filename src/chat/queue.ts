@@ -413,12 +413,12 @@ export function useDesk(session: Session, revalidate: () => void) {
       if (detail.value?.id === id) detail.value = { ...detail.value, unread: result.unread }
     } catch (reason) {
       if (sessionExpired(reason) || !live || opened !== visit || subscribed !== cableRevision || reason === 'stale') return
-      seenTip = -1
       if (reason === 'forbidden') deny(id)
-      else threadError.value = failure(reason)
+      else seenTip = -1
     } finally {
       marking.delete(id)
-      if (live) ++readTick.value
+      // A failed receipt must not block replies or trigger its own retry.
+      if (live && (opened !== visit || subscribed !== cableRevision || started !== tip)) ++readTick.value
     }
   }
 

@@ -132,7 +132,7 @@ test('não marca leitura minimizada ou longe da ponta; aplica a contagem do serv
       return [{ id: raw.id, conversationId: raw.conversation_id, createdAt: raw.created_at, author: 'Teste', text: raw.content, kind: 'incoming' }]
     }
     if (cmd === 'mark_seen') {
-      if (++marks === 1) throw 'failed'
+      if (++marks <= 2) throw 'failed'
       return { id: 41, unread: 1 }
     }
     return []
@@ -150,13 +150,18 @@ test('não marca leitura minimizada ou longe da ponta; aplica a contagem do serv
   await nextTick()
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'mark_seen')).toBe(false)
   desk.setAtTail(true)
-  await vi.waitFor(() => expect(desk.threadError.value).toBe('failed'))
-  expect(marks).toBe(1)
-  expect(desk.rows.value[0].unread).toBe(2)
+  await vi.waitFor(() => expect(marks).toBe(1))
   await desk.refresh()
+  await vi.waitFor(() => expect(marks).toBe(2))
+  expect(desk.threadError.value).toBeNull()
+  expect(desk.canSend.value).toBe(true)
+  expect(desk.rows.value[0].unread).toBe(2)
+  window.dispatchEvent(new Event('blur'))
+  await nextTick()
+  window.dispatchEvent(new Event('focus'))
   await vi.waitFor(() => expect(desk.rows.value[0].unread).toBe(1))
   await desk.refresh()
-  expect(marks).toBe(2)
+  expect(marks).toBe(3)
 })
 
 test('evento durante página em voo relê só a primeira e preserva seleção e página seguinte', async () => {

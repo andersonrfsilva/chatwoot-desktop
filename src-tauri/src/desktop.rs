@@ -4,6 +4,9 @@ mod native;
 #[cfg(target_os = "macos")]
 #[path = "desktop/macos.rs"]
 mod native;
+#[cfg(target_os = "windows")]
+#[path = "desktop/windows.rs"]
+mod native;
 
 use crate::{cable::Cable, conversations::detail_body, messages::Msg, session::{Sessions, valid_id}};
 use serde::Serialize;
@@ -48,6 +51,8 @@ pub(crate) fn setup(app: &AppHandle, window: &WebviewWindow) {
     let _ = tray(app);
     #[cfg(target_os = "macos")]
     native::setup();
+    #[cfg(target_os = "windows")]
+    native::setup(&app.config().identifier);
     let app = app.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -70,7 +75,7 @@ pub(crate) fn shutdown(app: &AppHandle) {
     if let Some(cable) = app.try_state::<Cable>() {
         tauri::async_runtime::block_on(cable.shutdown());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     native::clear();
 }
 

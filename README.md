@@ -1,51 +1,76 @@
 # Chatwoot Desktop
 
-Cliente não oficial para agentes que usam o Chatwoot no Linux ou macOS. Permite acompanhar a fila, responder a clientes e registrar notas privadas em uma interface própria, feita com Vue 3, Rust e Tauri 2.
+**English** · [Português (Brasil)](docs/README.pt-BR.md)
 
-**RC7 em homologação.** O alvo de compatibilidade é o Chatwoot 4.20.3. Para avaliar esta versão, [compile o aplicativo](#compilar-e-executar) e use uma conta de teste. Não há canal de atualização configurado por padrão.
+An unofficial desktop client for Chatwoot agents on Linux and macOS, with experimental Windows x64 support. Track the queue, reply to customers and leave private notes in a dedicated interface built with Vue 3, Rust and Tauri 2.
 
-## Primeiro acesso
+**RC8 is a test release.** The interface is in Brazilian Portuguese. The compatibility target is Chatwoot 4.20.3. Use a test account. RC8 fixes an issue where a temporary failure to mark a conversation as read could block replies and trigger repeated retries.
 
-Você precisa de uma conta de agente com e-mail e senha. A instalação do Chatwoot deve estar na raiz de uma origem HTTPS com certificado válido e aceitar WebSocket seguro em `/cable`. Não há fluxo dedicado de SSO.
+## Download and open
 
-1. Em **Escolher servidor**, informe apenas a origem, por exemplo `https://atendimento.example.org`, sem o caminho de uma conta ou conversa.
-2. Selecione **Verificar endereço**. Confira o domínio e a porta antes de escolher **Confirmar e reiniciar**.
-3. Após o reinício, confira o destino novamente. Informe o e-mail e a senha do agente e selecione **Entrar**. Não use tokens de integração. Se solicitado, conclua a verificação em duas etapas.
-4. Na fila, abra uma conversa de teste. Confira o histórico e a conta ativa antes de enviar a primeira mensagem.
+Open **Assets** on the [RC8 release page (v0.1.0-rc.8)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.8). Builds start when the release is published. Each package appears once its build finishes. If yours is missing, check [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). The **Source code** archives do not contain the app.
 
-Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e depois **Trocar servidor** na tela de entrada.
-
-## Atendimento e limites
-
-- **Fila:** o filtro de não lidas considera apenas a página atual, não a caixa inteira.
-- **Mensagens:** use **Resposta** para falar com o cliente e **Nota privada** para escrever à equipe. Confira o modo antes de enviar.
-- **Anexos:** em **Anexar**, escolha um JPEG, PNG ou PDF. Também é possível gravar áudio. O limite é de 5 MiB por arquivo. O Active Storage precisa servir os arquivos na mesma origem do Chatwoot. O aplicativo recusa redirecionamentos para armazenamento externo.
-- **Confirmação de envio incerta:** confira o histórico e a entrega antes de tentar novamente. O servidor pode ter recebido a mensagem, e o reenvio pode duplicá-la.
-
-### Retomar uma conversa ao trocar de conta
-
-Conclua o envio ou remova a mídia antes de trocar de conta. Ao voltar, o aplicativo tenta restaurar a busca, a fila (até cinco avanços de página), a conversa e os rascunhos de resposta e de nota privada. A posição de leitura depende do histórico carregado.
-
-Se a mensagem citada ainda não estiver visível no histórico carregado, **o envio da resposta fica bloqueado**. Selecione **Carregar mensagens anteriores** até a mensagem original voltar ao histórico. A citação será restaurada automaticamente. Para responder sem ela, remova a citação pendente.
-
-## Sessão e privacidade
-
-**Fechar a janela mantém o aplicativo ativo.** Use **Sair do aplicativo** para encerrar o processo. Em um computador compartilhado, use **Sair da conta** antes de deixar a estação.
-
-| Dado | O que acontece neste computador |
+| Platform | File and instructions |
 | --- | --- |
-| Sessão | Marque **Manter sessão neste computador** somente em um dispositivo de confiança. A opção depende do Secret Service no Linux ou das Chaves no macOS. Sem o cofre, a sessão termina ao encerrar o aplicativo. |
-| Busca, posição na fila, conversa e rascunhos | O contexto de retomada fica na memória. Sair da conta, perder a sessão ou encerrar o aplicativo apaga esse contexto. |
-| Preferências e envios pendentes | Tema, filtros e preferências dos painéis podem sobreviver ao reinício. Os avisos locais de envio pendente guardam identificadores, o tipo de mensagem e a referência ao histórico, sem o texto nem o arquivo. |
-| Arquivos baixados | Continuam em Downloads após sair da conta. Remova-os separadamente quando não forem mais necessários. |
+| Linux x64 (portable) | In the file properties for `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.AppImage`, allow execution as a program, then open the file. |
+| Linux x64 (Debian/Ubuntu) | Open `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.deb` in your package installer, install it and launch **Chatwoot Desktop** from the applications menu. |
+| macOS (Intel and Apple silicon) | Extract `Chatwoot-Desktop-v0.1.0-rc.8-macos-universal.zip`, move the `.app` to **Applications** and open it in Finder. |
+| Windows x64 (experimental) | Install the Microsoft Edge WebView2 Runtime if needed. Extract all of `Chatwoot-Desktop-v0.1.0-rc.8-windows-x64.zip` and run `chatwoot-desktop.exe` from the extracted folder. Keep `WebView2Loader.dll` beside the executable if included. |
 
-Em **Alertas desta conta**, deixe **Mostrar prévia do conteúdo na tela** desmarcado se outras pessoas puderem ver suas notificações.
+The packages are not signed for distribution or notarized by Apple. Your operating system may block them. Verify the download source and follow your organization's security policy. Automatic updates are off by default. Check [all releases](https://github.com/andersonrfsilva/chatwoot-desktop/releases) for manual updates.
 
-## Compilar e executar
+![Open sidebar showing the demo account, navigation and agent profile](docs/screenshots/barra-lateral.webp)
 
-Instale os [pré-requisitos nativos do Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust estável com suporte à edição 2024, uma versão suportada do Node.js a partir de 22.13 e pnpm 10. No Linux, inclua WebKitGTK 4.1 e suporte a AppIndicator. No macOS, instale as ferramentas do Xcode.
+*Screenshots use fictional data from the local preview.*
 
-Na raiz do repositório, instale as dependências e compile o executável local sem gerar um instalador:
+## First sign-in
+
+You need an agent account with an email address and password. Chatwoot must run at the root of an HTTPS origin with a valid certificate and support secure WebSocket connections at `/cable`. There is no dedicated SSO flow.
+
+1. On **Escolher servidor** (choose server), enter only the origin, such as `https://support.example.org`. Omit account and conversation paths.
+2. Select **Verificar endereço** (check address). Verify the domain and port before selecting **Confirmar e reiniciar** (confirm and restart).
+3. After restart, check the destination again. Enter your agent email and password, not an integration token. Select **Entrar** (sign in) and complete two-factor authentication if prompted.
+4. Open a test conversation in the queue. Check the history and active account before sending your first message.
+
+To change servers, resolve pending sends, select **Sair da conta** (sign out), then **Trocar servidor** (change server) on the sign-in screen.
+
+## Working with conversations
+
+- **Queue:** the unread filter applies only to the current page, not the entire inbox.
+- **Messages:** choose **Resposta** to reply to the customer or **Nota privada** to write to your team. Check the mode before sending.
+- **Attachments:** use **Anexar** to select a JPEG, PNG or PDF. You can also record audio. The limit is 5 MiB per file. Active Storage must serve files from the Chatwoot origin. The app rejects redirects to external storage.
+- **Unconfirmed sends:** check history and delivery status before retrying. If the server received the message, resending it can create a duplicate.
+
+![Dark theme with the unread filter active and a team-only private note in progress](docs/screenshots/nota-privada.webp)
+
+### Resume work after switching accounts
+
+Select **Mostrar barra lateral** (show sidebar) to check the active account and access **Conversas** (conversations), **Avisos** (alerts) and **Configurações** (settings).
+
+Finish sending or remove attached media before switching accounts. When you return, the app tries to restore your search, queue (up to five page advances), conversation, reply draft and private note draft. Restoring the reading position depends on how much history has loaded.
+
+![Light theme showing the queue, an open conversation and contact details](docs/screenshots/atendimento.webp)
+
+If a quoted message is missing from the loaded history, **you cannot send the reply yet**. Select **Carregar mensagens anteriores** (load earlier messages) until the original appears. The app restores the quote automatically. To reply without it, remove the pending quote.
+
+## Sessions and privacy
+
+**Closing the window leaves the app running.** Select **Sair do aplicativo** to quit. On a shared computer, select **Sair da conta** to sign out before leaving.
+
+| Data | What stays on this computer |
+| --- | --- |
+| Session | Select **Manter sessão neste computador** (stay signed in) only on a trusted device. It requires Secret Service on Linux, Keychain on macOS or Credential Manager on Windows. Without a credential store, quitting ends the session. |
+| Search, queue position, conversation and drafts | The app keeps this context in memory. Signing out, losing the session or quitting clears it. |
+| Preferences and pending sends | Theme, filters and panel preferences may persist across restarts. Local pending-send notices store identifiers, message type and a history reference, not the message text or file. |
+| Downloads | Files remain in Downloads after sign-out. Delete them separately when no longer needed. |
+
+Under **Alertas desta conta** (account alerts), leave **Mostrar prévia do conteúdo na tela** (show content previews) unchecked if others can see your notifications.
+
+## Build and run
+
+Install the [Tauri 2 native prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust with edition 2024 support, a supported Node.js version starting at 22.13 and pnpm 10. On Linux, include WebKitGTK 4.1 and AppIndicator support. On macOS, install the Xcode command line tools. On Windows x64, use Rust MSVC, Visual Studio Build Tools with **Desktop development with C++**, and the Microsoft Edge WebView2 Runtime.
+
+From the repository root, install dependencies and build a local executable without an installer:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -54,11 +79,15 @@ pnpm tauri build --no-bundle
 ./src-tauri/target/release/chatwoot-desktop
 ```
 
-Na primeira execução, procure a tela **Escolher servidor**. Para desenvolver com a integração nativa, use `pnpm tauri dev`. O comando `pnpm dev` sozinho inicia apenas a prévia web, sem autenticação nativa.
+In Windows PowerShell, replace the last line with `.\src-tauri\target\release\chatwoot-desktop.exe`. The standalone Windows executable does not support automatic updates.
 
-### Verificações de desenvolvimento
+On Windows, the app registers as a notification sender for the current user at startup without creating a shortcut. The first permission check may require a silent registration notification with no conversation content. The app removes it immediately. If alerts are blocked, check **Settings → System → Notifications**. The client does not change Windows permissions.
 
-Com as dependências instaladas e o componente Clippy disponível, execute na raiz do repositório:
+On first launch, look for **Escolher servidor**. Use `pnpm tauri dev` for development with native integration. Running `pnpm dev` alone starts only the web preview, without native authentication.
+
+### Development checks
+
+With dependencies and Clippy installed, run from the repository root:
 
 ```sh
 pnpm typecheck
@@ -68,14 +97,16 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-Use apenas dados fictícios em testes automatizados.
+Use only fictional data in automated tests.
 
-## Relatar problemas com segurança
+To test standalone Windows notifications in an interactive session with notifications and history enabled, run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib unpackaged_toast_history -- --ignored --nocapture`. Do not click the test notification. The test uses a temporary identity and checks that the notification appears in history and disappears after cancellation.
 
-Para uma falha comum, abra uma issue com a revisão do cliente, o sistema operacional, a versão do Chatwoot, os passos para reproduzir com dados fictícios e os resultados esperado e observado. Remova de capturas e registros os endereços internos, nomes, contatos, mensagens, anexos, cookies, tokens e códigos de autenticação.
+## Report issues safely
 
-Se suspeitar de uma vulnerabilidade, não publique a reprodução em uma issue. Use **Security → Report a vulnerability** no GitHub, se disponível. Se a opção não aparecer, solicite um canal privado ao mantenedor sem divulgar detalhes da falha.
+For ordinary bugs, open an issue with the client revision, operating system, Chatwoot version, steps to reproduce using fictional data, and expected and actual results. Remove internal addresses, names, contact details, messages, attachments, cookies, tokens and authentication codes from screenshots and logs.
 
-## Licença
+For suspected vulnerabilities, do not post reproduction steps publicly. Use **Security → Report a vulnerability** on GitHub if available. Otherwise, ask the maintainer for a private channel without disclosing details.
 
-A licença do projeto ainda não foi definida. A publicação do código não concede, por si só, permissão para redistribuí-lo.
+## License
+
+No license has been selected. Publishing the source code does not by itself grant permission to redistribute it.

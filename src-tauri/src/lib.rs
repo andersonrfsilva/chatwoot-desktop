@@ -21,12 +21,13 @@ use tauri::{
 
 fn navigation_allowed(url: &Url, dev: bool) -> bool {
     let expected = if dev {
-        ("http", Some(1420))
+        ("http", "localhost", Some(1420))
+    } else if cfg!(windows) {
+        ("http", "tauri.localhost", None)
     } else {
-        ("tauri", None)
+        ("tauri", "localhost", None)
     };
-    (url.scheme(), url.port()) == expected
-        && url.host_str() == Some("localhost")
+    (url.scheme(), url.host_str().unwrap_or_default(), url.port()) == expected
         && url.username().is_empty()
         && url.password().is_none()
 }
@@ -141,7 +142,7 @@ mod tests {
     #[test]
     fn navigation_rejects_external_and_wrong_mode() {
         for (url, dev) in [
-            ("tauri://localhost/", false),
+            (if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" }, false),
             ("http://localhost:1420/", true),
         ] {
             assert!(navigation_allowed(&Url::parse(url).unwrap(), dev), "{url}");
@@ -152,6 +153,9 @@ mod tests {
         }
         for url in [
             "https://example.invalid/",
+            "http://tauri.localhost.example.invalid/",
+            "http://tauri.localhost:8080/",
+            "http://example.invalid@tauri.localhost/",
             "tauri://localhost.example.invalid/",
             "tauri://localhost:90/",
             "tauri://example.invalid@localhost/",

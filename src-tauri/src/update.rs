@@ -52,6 +52,10 @@ fn packaged(app: &tauri::App) -> bool {
     })
 }
 
+// Windows builds have no signed update channel.
+#[cfg(windows)]
+fn packaged(_: &tauri::App) -> bool { false }
+
 #[cfg(target_os = "macos")]
 fn packaged(_: &tauri::App) -> bool {
     std::env::current_exe().is_ok_and(|exe| {

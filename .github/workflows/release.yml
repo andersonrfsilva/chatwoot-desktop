@@ -1,0 +1,81 @@
+name: Release binaries
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Verify annotated release tag and version
+        run: |
+          test "$TAG" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Install Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf libdbus-1-dev libssl-dev libfuse2t64
+      - name: Install build tools and locked dependencies
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          npm install -g pnpm@10.34.10
+          pnpm install --frozen-lockfile
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+          mkdir artifacts
+      - name: Linux x64
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: '1'
+          ARCH: x86_64
+        run: |
+          pnpm tauri build --bundles deb,appimage -- --locked
+          cp src-tauri/target/release/bundle/deb/*.deb "artifacts/Chatwoot-Desktop-$TAG-linux-x64.deb"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "artifacts/Chatwoot-Desktop-$TAG-linux-x64.AppImage"
+      - name: Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pnpm tauri build --no-bundle -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = @('src-tauri/target/release/chatwoot-desktop.exe')
+          $loader = 'src-tauri/target/release/WebView2Loader.dll'
+          if (Test-Path $loader) { $files += $loader }
+          Compress-Archive -LiteralPath $files -DestinationPath "artifacts/Chatwoot-Desktop-$env:TAG-windows-x64.zip"
+      - name: macOS universal
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          pnpm tauri build --target universal-apple-darwin --bundles app -- --locked
+          app='src-tauri/target/universal-apple-darwin/release/bundle/macos/Chatwoot Desktop.app'
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/chatwoot-desktop"
+          ditto -c -k --keepParent "$app" "artifacts/Chatwoot-Desktop-$TAG-macos-universal.zip"
+      - name: Attach binaries to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber

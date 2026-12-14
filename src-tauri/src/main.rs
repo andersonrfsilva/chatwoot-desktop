@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 fn main() {
     #[cfg(target_os = "linux")]
     if let Some(root) = std::env::var_os("APPDIR") {
