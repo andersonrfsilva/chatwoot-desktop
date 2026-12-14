@@ -9,16 +9,26 @@ const state = ref<'idle' | 'waiting' | 'recording' | 'finishing'>('idle')
 let current: MediaRecorder | undefined
 let request = 0
 let timer: ReturnType<typeof setTimeout> | undefined
+let tick: ReturnType<typeof setInterval> | undefined
+const seconds = ref(0)
+let microphone: MediaStream | undefined
+let context: AudioContext | undefined
 
 function cancel() {
   request++
   clearTimeout(timer)
+  clearInterval(tick)
+  seconds.value = 0
   if (current) {
     current.ondataavailable = current.onstop = current.onerror = null
     if (current.state !== 'inactive') current.stop()
-    current.stream.getTracks().forEach(track => track.stop())
+    if (current.stream !== microphone) current.stream.getTracks().forEach(track => track.stop())
     current = undefined
   }
+  microphone?.getTracks().forEach(track => track.stop())
+  microphone = undefined
+  void context?.close()
+  context = undefined
   state.value = 'idle'
   emit('busy', false)
 }
@@ -35,7 +45,6 @@ async function record() {
   state.value = 'waiting'
   emit('busy', true)
   emit('error', '')
-  let stream: MediaStream | undefined
   try {
     // WebKitGTK anuncia Ogg/Opus, mas pode produzir MP4/Opus em vez de Ogg.
     const mimeType = typeof MediaRecorder !== 'undefined' &&
@@ -45,10 +54,20 @@ async function record() {
       emit('error', 'Gravação em formato compatível indisponível neste sistema.')
       return
     }
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    let stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     if (id !== request) {
       stream.getTracks().forEach(track => track.stop())
       return
+    }
+    microphone = stream
+    if (navigator.platform?.startsWith('Linux') && mimeType === 'audio/mp4') {
+      // WebKitGTK can encode zero bytes from a direct PipeWire track.
+      context = new AudioContext({ sampleRate: 44100 })
+      const output = context.createMediaStreamDestination()
+      context.createMediaStreamSource(stream).connect(output)
+      await context.resume()
+      if (id !== request) return
+      stream = output.stream
     }
     const recorder = new MediaRecorder(stream, { mimeType })
     current = recorder
@@ -67,6 +86,10 @@ async function record() {
     }
     recorder.onstop = () => {
       cancel()
+      if (!size) {
+        emit('error', 'O microfone não capturou áudio. Confira a entrada de som e grave novamente.')
+        return
+      }
       const reported = (parts[0]?.type || recorder.mimeType).toLowerCase().replaceAll(' ', '')
       const type = /^audio\/mp4;codecs=mp4a(?:\.40\.2)?$/.test(reported) ? 'audio/mp4' : reported
       const extension = type.startsWith('audio/webm') ? 'webm' : type.startsWith('audio/ogg') ? 'ogg' : 'm4a'
@@ -74,10 +97,11 @@ async function record() {
     }
     recorder.start(1000)
     state.value = 'recording'
+    const started = performance.now()
+    tick = setInterval(() => { seconds.value = Math.floor((performance.now() - started) / 1000) }, 1000)
     timer = setTimeout(finish, 120000)
   } catch (error) {
     if (id !== request) return
-    if (!current) stream?.getTracks().forEach(track => track.stop())
     cancel()
     emit('error', error instanceof DOMException && error.name === 'NotAllowedError'
       ? 'Acesso ao microfone negado. Confira as permissões do sistema.' : 'Não foi possível gravar. Verifique o microfone.')
@@ -88,8 +112,15 @@ async function record() {
 <template>
   <button v-if="state === 'idle'" type="button" :disabled="disabled" @click="record">Gravar áudio</button>
   <template v-else>
-    <span role="status">{{ state === 'waiting' ? 'Aguardando microfone…' : state === 'recording' ? 'Gravando (até 2 min)…' : 'Finalizando…' }}</span>
-    <button v-if="state === 'recording'" type="button" @click="finish">Parar e revisar</button>
+    <span role="status">{{ state === 'waiting' ? 'Aguardando microfone…' : state === 'recording' ? 'Gravando' : 'Finalizando…' }}</span>
+    <template v-if="state === 'recording'">
+      <span role="timer">{{ String(Math.floor(seconds / 60)).padStart(2, '0') }}:{{ String(seconds % 60).padStart(2, '0') }} / 02:00</span>
+      <button type="button" :disabled="!seconds" @click="finish">Parar e revisar</button>
+    </template>
     <button type="button" @click="cancel">Cancelar gravação</button>
   </template>
 </template>
+
+<style scoped>
+[role="timer"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>

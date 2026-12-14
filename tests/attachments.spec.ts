@@ -32,6 +32,7 @@ function pick(...files: File[]) {
   input.dispatchEvent(new Event('change'))
 }
 afterEach(() => {
+  vi.useRealTimers()
   app?.unmount()
   document.body.replaceChildren()
   ipc.mockReset()
@@ -123,9 +124,17 @@ it('prefere AAC a WebM e prepara o MP4 do WebKitGTK para revisão antes de envia
     start() { this.ondataavailable({ data: new Blob(['0000ftypisommp4amdat'], { type: 'audio/mp4; codecs=mp4a' }) }) }
     stop() { this.state = 'inactive'; this.onstop() }
   })
+  vi.useFakeTimers()
   mount()
   button('Gravar áudio').click()
-  await vi.waitFor(() => expect(button('Parar e revisar')).toBeTruthy())
+  await vi.advanceTimersByTimeAsync(100)
+  expect(button('Parar e revisar').disabled).toBe(true)
+  expect(button('Cancelar gravação').disabled).toBe(false)
+  await vi.advanceTimersByTimeAsync(4900)
+  expect(document.querySelector('[role=timer]')?.textContent).toBe('00:05 / 02:00')
+  await vi.advanceTimersByTimeAsync(56000)
+  expect(document.querySelector('[role=timer]')?.textContent).toBe('01:01 / 02:00')
+  vi.useRealTimers()
   button('Parar e revisar').click()
   await vi.waitFor(() => expect(document.body.textContent).toContain('gravacao.m4a'))
   expect(document.querySelector('audio')?.src).toBe('blob:audio')
@@ -133,6 +142,56 @@ it('prefere AAC a WebM e prepara o MP4 do WebKitGTK para revisão antes de envia
   ipc.mockResolvedValueOnce('aac')
   send()
   await vi.waitFor(() => expect(ipc).toHaveBeenCalledWith('begin_upload', expect.objectContaining({ mime: 'audio/mp4' })))
+})
+
+it('cancela a preparação do áudio Linux sem manter o microfone ligado', async () => {
+  const stop = vi.fn()
+  const close = vi.fn()
+  const resume = deferred<void>()
+  const stream = { getTracks: () => [{ stop }] }
+  vi.stubGlobal('navigator', { platform: 'Linux x86_64', mediaDevices: { getUserMedia: async () => stream } })
+  vi.stubGlobal('MediaRecorder', class { static isTypeSupported() { return true } })
+  vi.stubGlobal('AudioContext', class {
+    createMediaStreamSource() { return { connect: vi.fn() } }
+    createMediaStreamDestination() { return { stream } }
+    resume() { return resume.promise }
+    close = close
+  })
+  mount()
+  button('Gravar áudio').click()
+  await nextTick()
+  button('Cancelar gravação').click()
+  resume.resolve()
+  await nextTick()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
+  expect(document.querySelector('[role=timer]')).toBeNull()
+  expect(button('Gravar áudio').disabled).toBe(false)
+})
+
+it('libera o microfone e não anexa uma gravação vazia', async () => {
+  vi.useFakeTimers()
+  const stop = vi.fn()
+  const stream = { getTracks: () => [{ stop }] }
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => stream } })
+  vi.stubGlobal('MediaRecorder', class {
+    static isTypeSupported() { return true }
+    state = 'recording'
+    stream = stream
+    onstop!: () => void
+    start = vi.fn()
+    stop() { this.state = 'inactive'; this.onstop() }
+  })
+  mount()
+  button('Gravar áudio').click()
+  await vi.advanceTimersByTimeAsync(1000)
+  button('Parar e revisar').click()
+  await nextTick()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(document.body.textContent).toContain('não capturou áudio')
+  expect(button('Gravar áudio').disabled).toBe(false)
+  expect(document.querySelector('audio')).toBeNull()
+  expect(ipc).not.toHaveBeenCalled()
 })
 
 it('pede microfone só por gesto, informa negação e libera captura tardia após cancelar', async () => {
