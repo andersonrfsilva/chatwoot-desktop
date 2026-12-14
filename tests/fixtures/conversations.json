@@ -1,0 +1,19 @@
+{
+  "queuePage1": {"data":{"payload":[{"id":41,"inbox_id":3,"status":"open","unread_count":2,"agent_last_seen_at":10,"can_reply":true}],"meta":{"mine_count":1,"unassigned_count":1,"all_count":2}}},
+  "queuePage2": {"data":{"payload":[{"id":41,"inbox_id":3,"status":"open"},{"id":42,"inbox_id":3,"status":"pending"}],"meta":{"mine_count":1,"unassigned_count":1,"all_count":2}}},
+  "queuePage3": {"data":{"payload":[],"meta":{"mine_count":1,"unassigned_count":1,"all_count":2}}},
+  "otherAccountSameId": {"data":{"payload":[{"id":41,"inbox_id":8,"status":"resolved"}],"meta":{"mine_count":0,"unassigned_count":1,"all_count":1}}},
+  "search": {"payload":{"conversations":[{"id":41,"inbox_id":3,"status":"open"}]}},
+  "detail": {"id":41,"inbox_id":3,"status":"open","unread_count":2,"agent_last_seen_at":10,"can_reply":true,"labels":[]},
+  "initialMessages": {"payload":[{"id":5,"conversation_id":41,"inbox_id":3,"created_at":20,"message_type":0,"content_type":"text","content":"Olá","private":false,"status":"sent"}],"meta":{}},
+  "after5": {"payload":[{"id":5,"conversation_id":41,"inbox_id":3,"created_at":20,"message_type":0,"content_type":"text","content":"Olá","private":false,"status":"sent"},{"id":12,"conversation_id":41,"inbox_id":3,"created_at":21,"message_type":0,"content_type":"text","content":"Outra mensagem","private":false,"status":"sent"}],"meta":{}},
+  "after12NoProgress": {"payload":[{"id":12,"conversation_id":41,"inbox_id":3,"created_at":21,"message_type":0,"content_type":"text","content":"Outra mensagem","private":false,"status":"sent"}],"meta":{}},
+  "lastSeen": {"id":41,"unread_count":0,"agent_last_seen_at":22},
+  "assignmentRequest": {"assignee_id":8},
+  "assignmentResponse": {"id":8,"name":"Agente B"},
+  "labelsRequest": {"labels":["teste"]},
+  "labelsResponse": {"payload":["teste"]},
+  "resolveResponse": {"payload":{"current_status":"resolved"}},
+  "reopenResponse": {"payload":{"current_status":"open"}},
+  "notifications": {"data":{"payload":[{"id":17,"primary_actor_type":"Conversation","primary_actor_id":41,"read_at":null}],"meta":{"unread_count":1,"count":1,"current_page":"1"}}}
+}

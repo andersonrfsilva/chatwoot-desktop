@@ -1,0 +1,25 @@
+{
+  "textRequest": {"content":"Resposta de teste 👋","private":false,"echo_id":"teste-envio-1","content_attributes":{"in_reply_to":5}},
+  "textResponse": {"id":900,"conversation_id":41,"inbox_id":3,"content":"Resposta de teste 👋","private":false,"echo_id":"teste-envio-1","status":"sent","created_at":25,"content_type":"text","message_type":1},
+  "privateTextRequest": {"content":"Nota de teste","private":true,"echo_id":"teste-nota-1"},
+  "privateTextResponse": {"id":901,"conversation_id":41,"private":true,"echo_id":"teste-nota-1"},
+  "privateMultipart": {
+    "content_type":"multipart/form-data",
+    "parts":[{"name":"attachments[]","filename":"exemplo.txt","content_type":"text/plain","size_bytes":128},{"name":"private","value":"true"},{"name":"echo_id","value":"teste-envio-2"},{"name":"content","value":"Nota de teste"},{"name":"content_attributes","value":"{\"in_reply_to\":5}"}]
+  },
+  "privateMultipartResponse": {"id":902,"conversation_id":41,"private":true,"echo_id":"teste-envio-2","attachments":[{"id":13,"message_id":902,"file_type":"file"}]},
+  "subprotocol":"actioncable-v1-json",
+  "subscribe": {"command":"subscribe","identifier":"{\"channel\":\"RoomChannel\",\"pubsub_token\":\"PUBSUB_SINTETICO_11\",\"account_id\":11,\"user_id\":7}"},
+  "welcome": {"type":"welcome"},
+  "ping": {"type":"ping","message":25},
+  "confirmed": {"type":"confirm_subscription","identifier":"{\"channel\":\"RoomChannel\",\"pubsub_token\":\"PUBSUB_SINTETICO_11\",\"account_id\":11,\"user_id\":7}"},
+  "rejected": {"type":"reject_subscription","identifier":"{\"channel\":\"RoomChannel\",\"pubsub_token\":\"PUBSUB_SINTETICO_11\",\"account_id\":11,\"user_id\":7}"},
+  "roomMessages": [
+    {"event":"message.updated","data":{"account_id":11,"id":900,"conversation_id":41,"status":"delivered"}},
+    {"event":"message.created","data":{"account_id":11,"id":900,"conversation_id":41,"inbox_id":3,"content":"Resposta de teste 👋","private":false,"echo_id":"teste-envio-1","status":"sent","created_at":25,"content_type":"text","message_type":1}},
+    {"event":"conversation.read","data":{"account_id":11,"id":41,"unread_count":0,"agent_last_seen_at":26}},
+    {"event":"assignee.changed","data":{"account_id":11,"id":41,"meta":{"assignee":{"id":8}}}},
+    {"event":"notification.created","data":{"account_id":11,"unread_count":1,"count":1,"notification":{"id":17,"primary_actor_type":"Conversation","primary_actor_id":41,"read_at":null}}},
+    {"event":"message.created","data":{"account_id":22,"id":900,"conversation_id":41,"private":false}}
+  ]
+}

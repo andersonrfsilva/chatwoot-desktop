@@ -1,0 +1,17 @@
+{
+  "loginAccepted": {"headers":{"access-token":"SINTETICO_INVALIDO","uid":"agente@example.invalid","client":"SINTETICO_INVALIDO"},"body":{"data":{"id":7,"account_id":11}}},
+  "mfaApp": {"mfa_required":true,"mfa_token":"DESAFIO_SINTETICO","verification_channel":null},
+  "mfaEmail": {"mfa_required":true,"mfa_token":"DESAFIO_SINTETICO","verification_channel":"email"},
+  "mfaSetup": {"mfa_setup_required":true},
+  "mfaVerifyOtp": {"mfa_token":"DESAFIO_SINTETICO","otp_code":"000000"},
+  "mfaVerifyBackup": {"mfa_token":"DESAFIO_SINTETICO","backup_code":"CODIGO_SINTETICO"},
+  "mfaRejectedSynthetic": {"status":401,"body":{"success":false,"errors":["Código de teste recusado"]}},
+  "profile": {"id":7,"name":"Operador","account_id":11,"pubsub_token":"PUBSUB_SINTETICO_11","accounts":[{"id":11,"name":"Conta A","role":"agent","permissions":["agent"]},{"id":22,"name":"Conta B","role":"administrator","permissions":["administrator"]}]},
+  "switchRequest": {"profile":{"account_id":22}},
+  "switchResponse": {"status":200,"body":null},
+  "profileAfterSwitch": {"id":7,"name":"Operador","account_id":22,"pubsub_token":"PUBSUB_SINTETICO_22","accounts":[{"id":11,"name":"Conta A","role":"agent","permissions":["agent"]},{"id":22,"name":"Conta B","role":"administrator","permissions":["administrator"]}]},
+  "accountWithoutMembership": {"status":401,"body":{"error":"Conta de teste sem associação"}},
+  "signOutResponse": {"status":200,"body":{"success":true}},
+  "profileAfterSignOut": {"status":401,"body":{"errors":["Sessão de teste encerrada"]}},
+  "permissionDeniedSynthetic": {"status":403,"body":{"errors":["Operação de teste não autorizada"]}}
+}

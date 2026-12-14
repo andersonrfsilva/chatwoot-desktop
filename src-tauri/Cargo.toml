@@ -1,0 +1,53 @@
+[package]
+name = "chatwoot-desktop"
+version = "0.1.0"
+description = "Chatwoot Desktop"
+edition = "2024"
+
+[lib]
+name = "chatwoot_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+fixed = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2.14.1"
+base64 = "0.22"
+minisign-verify = "0.3"
+semver = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "macros", "time"] }
+futures-util = { version = "0.3", features = ["sink"] }
+# Tungstenite trace logs contain the RoomChannel identifier and message bodies.
+log = { version = "0.4", features = ["max_level_info"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"
+block2 = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+zbus = "5"
+webkit2gtk = "3"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }

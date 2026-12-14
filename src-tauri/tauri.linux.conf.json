@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "targets": ["appimage", "deb", "rpm"],
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1", "libxdo3", "gstreamer1.0-plugins-good"],
+        "recommends": ["gnome-keyring"]
+      },
+      "rpm": {
+        "depends": ["webkit2gtk4.1", "gtk3", "libayatana-appindicator-gtk3", "libxdo", "gstreamer1-plugins-good"],
+        "recommends": ["gnome-keyring"]
+      }
+    }
+  }
+}

@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import Icon from './Icon.vue'
+import Attachments from './Attachments.vue'
+import type { Message, ThreadData } from './model'
+defineOptions({ name: 'ChatThread' })
+const props = defineProps<{
+  generation?: number; conversationId: number; canQuote?: boolean
+  data: ThreadData; active: boolean; live?: boolean; hasOlder?: boolean; olderLoading?: boolean; hasNewer?: boolean
+  loadOlder?: () => Promise<unknown>; returnToTail?: () => Promise<unknown>
+}>()
+const emit = defineEmits<{ retry: []; atTail: [boolean]; quote: [Message]; accessError: [number, unknown] }>()
+const viewport = useTemplateRef('viewport')
+const unseen = ref(0)
+function pinned(tolerance = 32) {
+  const box = viewport.value
+  return !box || box.scrollHeight - box.scrollTop - box.clientHeight <= tolerance
+}
+function readable() {
+  return props.active && !document.hidden && document.hasFocus() && Boolean(viewport.value?.getClientRects().length)
+}
+function reportTail() {
+  if (props.live) emit('atTail', props.data.state === 'ready' && !props.hasNewer && !props.olderLoading && !paging && !unseen.value && readable() && pinned(2))
+}
+function scroll() {
+  if (pinned(props.live ? 2 : 32) && (!props.live || readable())) unseen.value = 0
+  reportTail()
+}
+function bottom() {
+  if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight
+  unseen.value = 0
+  reportTail()
+}
+let paging = false
+async function older() {
+  const box = viewport.value
+  if (!box || !props.loadOlder || paging) return
+  paging = true
+  reportTail()
+  const top = box.getBoundingClientRect().top
+  const anchor = Array.from(box.querySelectorAll<HTMLElement>('.sac-message, .sac-activity')).find(item => item.getBoundingClientRect().bottom > top)
+  const offset = anchor?.getBoundingClientRect().top
+  try {
+    await props.loadOlder()
+    await nextTick()
+    if (anchor?.isConnected && offset !== undefined) box.scrollTop += anchor.getBoundingClientRect().top - offset
+  } finally {
+    paging = false
+    reportTail()
+  }
+}
+async function jump() {
+  if (paging) return
+  if (props.hasNewer && props.returnToTail) {
+    paging = true
+    reportTail()
+    try { await props.returnToTail(); await nextTick() } finally { paging = false }
+  }
+  viewport.value?.focus({ preventScroll: true })
+  bottom()
+}
+watch(() => [props.data.state, props.data.messages.at(-1)?.id] as const, async ([state, tail], previous) => {
+  if (props.live) emit('atTail', false)
+  if (state !== 'ready') { unseen.value = 0; return }
+  const previousTail = previous?.[1]
+  const follow = !paging && !props.hasNewer && (previousTail === undefined || (props.active && pinned() && (!props.live || readable())))
+  if (!follow && tail !== previousTail && previousTail !== undefined && !paging && tail !== undefined) {
+    const boundary = props.data.messages.findIndex(message => message.id === previousTail)
+    unseen.value += boundary >= 0 ? props.data.messages.length - boundary - 1 : 1
+  }
+  await nextTick()
+  if (follow) bottom()
+  else reportTail()
+}, { immediate: true })
+watch(() => [props.active, props.hasNewer, props.olderLoading], reportTail, { flush: 'post' })
+const blur = () => emit('atTail', false)
+let resize: ResizeObserver | undefined
+onMounted(() => {
+  if (!props.live) return
+  window.addEventListener('focus', scroll)
+  window.addEventListener('blur', blur)
+  document.addEventListener('visibilitychange', scroll)
+  if (viewport.value && typeof ResizeObserver !== 'undefined') {
+    resize = new ResizeObserver(reportTail)
+    resize.observe(viewport.value)
+  }
+})
+onBeforeUnmount(() => {
+  if (!props.live) return
+  emit('atTail', false)
+  window.removeEventListener('focus', scroll)
+  window.removeEventListener('blur', blur)
+  document.removeEventListener('visibilitychange', scroll)
+  resize?.disconnect()
+})
+</script>
+
+<template>
+  <div class="sac-thread-wrap">
+    <section ref="viewport" class="sac-thread" :class="{ 'sac-thread-live': live }" tabindex="0" aria-label="Histórico de mensagens" :aria-busy="data.state === 'loading' || olderLoading" @scroll="scroll">
+      <button v-if="hasOlder" type="button" class="sac-button sac-older" :disabled="olderLoading" @click="older">{{ olderLoading ? 'Carregando anteriores…' : 'Carregar mensagens anteriores' }}</button>
+      <ol v-if="data.state === 'ready' && data.messages.length" class="sac-messages">
+        <li v-for="(message, index) in data.messages" :key="message.id" class="sac-message-item" :data-message-id="message.id">
+          <p v-if="message.day !== data.messages[index - 1]?.day" class="sac-day"><span>{{ message.day }}</span></p>
+          <p v-if="message.kind === 'activity'" class="sac-activity"><Icon name="clock" />{{ message.text }} <span>· {{ message.time }}</span></p>
+          <article v-else class="sac-message" :data-kind="message.kind">
+            <header><strong>{{ message.author }}</strong><span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span><span>{{ message.time }}</span></header>
+            <small v-if="message.replyTo">Em resposta à mensagem #{{ message.replyTo }}</small>
+            <p>{{ message.text }}</p>
+            <template v-if="generation !== undefined">
+              <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
+            </template>
+            <small v-if="message.status">{{ ({ sent: 'Aceita pelo servidor', delivered: 'Entregue', read: 'Lida', failed: 'Falha no canal' } as Record<string, string>)[message.status] ?? 'Aceita pelo servidor' }}</small>
+            <button v-if="canQuote && message.kind !== 'note'" class="quote" type="button" @click="emit('quote', message)">Citar</button>
+          </article>
+        </li>
+      </ol>
+      <div v-else class="sac-state" role="status"><Icon name="chat" /><strong>{{ { ready: 'Nenhuma mensagem neste atendimento', unavailable: 'Histórico indisponível', loading: 'Carregando histórico…', error: 'Não foi possível carregar o histórico', forbidden: 'Sem acesso a esta conversa' }[data.state] }}</strong><button v-if="data.state === 'error'" type="button" class="sac-button" @click="emit('retry')">Tentar novamente</button></div>
+    </section>
+    <div v-if="unseen || hasNewer" class="sac-jump"><span v-if="unseen" class="sac-sr" role="status">{{ unseen }} novas mensagens</span><button class="sac-button" type="button" @click="jump"><Icon name="down" /> {{ hasNewer ? 'Voltar às mensagens recentes' : `Ir para novas mensagens (${unseen})` }}</button></div>
+  </div>
+</template>
+
+<style scoped>
+.quote { color: inherit; font-size: .75rem; min-height: 1.75rem; background: transparent; text-decoration: underline; border: none; }
+</style>

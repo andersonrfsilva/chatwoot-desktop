@@ -1,0 +1,354 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import { createApp, type App as VueApp } from 'vue'
+import App from '../src/App.vue'
+import DesktopDesk from '../src/chat/DesktopDesk.vue'
+import type { Session } from '../src/api'
+import type { CableEvent, Msg, Row } from '../src/chat/model'
+import fixture from './fixtures/conversations.json'
+
+const native = vi.hoisted(() => ({ isTauri: () => true, invoke: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ ...native, Channel: class<T> {
+  constructor(public onmessage: (event: T) => void) {}
+} }))
+
+const session: Session = { generation: 1, userId: 7, name: 'Operador', accountId: 11, accounts: [{ id: 11, name: 'Conta A' }, { id: 22, name: 'Conta B' }], persistent: false }
+const row = (id: number, account = 'A'): Row => ({ id, name: `Contato ${account} ${id}`, inboxId: 3, preview: 'Resumo sintético', createdAt: 1_700_000_000, status: 'open', unread: 2, canReply: true, labels: [] })
+const first = fixture.initialMessages.payload[0]
+const initial: Msg = { id: first.id, conversationId: first.conversation_id, createdAt: first.created_at, author: 'Contato A', text: first.content, kind: 'incoming' }
+
+type Args = { generation: number; page: number; requestId: number; filter: string; search: string; conversationId: number; contactId: number; before: number | null; after: number | null; text: string; private: boolean; echoId: string; onEvent: { onmessage: (event: CableEvent) => void } }
+let app: VueApp | undefined
+let channels: Map<number, Args['onEvent']>
+let respond: (command: string, args: Args) => unknown
+const calls = (command: string): Args[] => native.invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args)
+const pick = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.trim() === text || node.getAttribute('aria-label') === text)!
+const queueRows = () => [...document.querySelectorAll<HTMLButtonElement>('.sac-row')]
+const draft = () => pick<HTMLTextAreaElement>('#sac-draft')
+const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+function type(text: string) { draft().value = text; draft().dispatchEvent(new Event('input', { bubbles: true })) }
+function cable(event: Omit<CableEvent, 'generation'>, generation = 1) { channels.get(generation)!.onmessage({ ...event, generation }) }
+
+async function mount(realApp = false) {
+  channels = new Map()
+  native.invoke.mockImplementation(async (command: string, args: Args) => {
+    if (command === 'start_cable') { channels.set(args.generation, args.onEvent); return }
+    if (command === 'stop_cable') return
+    const result = respond(command, args)
+    if (result !== undefined) return result
+    switch (command) {
+      case 'configure_alerts': return
+      case 'update_status': return { state: 'disabled', version: null }
+      case 'desktop_settings': return { tray: false, autostart: null }
+      case 'edition': return { name: 'Chatwoot Desktop', origin: 'https://a.test', fixed: false }
+      case 'restore_session': return { kind: 'signedIn', session }
+      case 'checkpoint': return null
+      case 'unread_notifications': return 3
+      case 'list_conversations': return args.page === 1 ? [row(41, args.generation === 1 ? 'A' : 'B'), row(42)] : []
+      case 'list_inboxes': return [{ id: 3, name: 'Caixa de teste' }]
+      case 'conversation_detail': return { ...row(args.conversationId), contactId: 17 }
+      case 'conversation_messages': return args.after === null && args.before === null ? [{ ...initial, conversationId: args.conversationId }] : []
+      case 'contact_history': return { email: 'sintetico@example.invalid', history: [] }
+      case 'mark_seen': return { id: args.conversationId, unread: 1 }
+      default: throw new Error(`Comando inesperado: ${command}`)
+    }
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  app = realApp ? createApp(App) : createApp(DesktopDesk, { session, visible: true, revalidate: vi.fn() })
+  app.mount(host)
+  await settle()
+  cable({ kind: 'online' })
+  await settle()
+}
+
+afterEach(() => {
+  app?.unmount()
+  app = undefined
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  native.invoke.mockReset()
+})
+
+test('não lidas filtra somente a página, persiste e pode ser desativado com zero mensagens', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
+  respond = (cmd, args) => cmd === 'list_conversations'
+    ? args.page === 1 ? [row(41), { ...row(42), unread: 0 }] : [{ ...row(43), unread: 0 }]
+    : undefined
+  await mount(true)
+  pick('.sac-pill').click()
+  await settle()
+  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Contato A 41'])
+  expect(calls('list_conversations')).toHaveLength(1)
+  app?.unmount()
+  const original = respond
+  respond = (cmd, args) => cmd === 'edition' ? { name: 'Chatwoot Desktop', origin: 'https://b.test', fixed: false } : original(cmd, args)
+  await mount(true)
+  expect(pick('.sac-pill').getAttribute('aria-pressed')).toBe('false')
+  app?.unmount()
+  respond = original
+  await mount(true)
+  expect(pick('.sac-pill').getAttribute('aria-pressed')).toBe('true')
+  button('Próxima').click()
+  await settle()
+  expect(queueRows()).toHaveLength(0)
+  expect(pick('.sac-state').textContent).toContain('Nenhuma mensagem não lida nesta página')
+  pick('.sac-pill').click()
+  await settle()
+  expect(queueRows()[0].textContent).toContain('Contato A 43')
+  expect(calls('mark_seen')).toHaveLength(0)
+})
+
+test.each([['Todas', 'all'], ['Pendentes', 'pending'], ['Minhas', 'mine']])('restaura caixa e %s sem restaurar busca ou conversa', async (label, filter) => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
+  respond = () => undefined
+  await mount()
+  button('Todas').click()
+  await settle()
+  button(label).click()
+  await settle()
+  const inbox = pick<HTMLSelectElement>('.sac-inbox select')
+  inbox.value = '3'
+  inbox.dispatchEvent(new Event('change'))
+  await settle()
+  queueRows()[0].click()
+  await settle()
+  button('Mostrar detalhes').click()
+  const search = pick<HTMLInputElement>('.sac-search input')
+  search.value = 'busca privada'
+  search.dispatchEvent(new Event('input'))
+  await settle()
+  app?.unmount()
+  native.invoke.mockClear()
+  await mount()
+  expect(calls('list_conversations')[0]).toMatchObject({ filter, inboxId: 3, search: '' })
+  expect(button(label).getAttribute('aria-pressed')).toBe('true')
+  expect(pick<HTMLSelectElement>('.sac-inbox select').value).toBe('3')
+  expect(calls('conversation_detail')).toEqual([])
+  queueRows()[0].click()
+  await settle()
+  expect(calls('contact_history')).toHaveLength(1)
+  app?.unmount()
+  respond = command => command === 'list_inboxes' ? [] : undefined
+  await mount()
+  expect(calls('list_conversations').at(-1)).toMatchObject({ filter, inboxId: null })
+})
+
+test('cursor sem progresso oferece retomada sem inventar um envio pendente', async () => {
+  respond = (command, args) => command === 'conversation_messages' && args.after === initial.id ? [initial] : undefined
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  cable({ kind: 'offline' })
+  cable({ kind: 'online' })
+  await settle()
+  expect(document.body.textContent).toContain('Retome a sincronização antes de enviar.')
+  expect(document.body.textContent).not.toContain('envio anterior')
+  expect(calls('conversation_messages')).toHaveLength(2)
+  respond = () => undefined
+  button('Retomar sincronização').click()
+  await settle()
+  expect(document.body.textContent).not.toContain('Sincronização incompleta')
+  expect(calls('send_message')).toHaveLength(0)
+})
+
+test('percorre 1.000 conversas em páginas sem inflar o DOM ou carregar cada detalhe', async () => {
+  const source = Array.from({ length: 1000 }, (_, i) => row(i + 1))
+  const batch = 23
+  respond = (command, args) => command === 'list_conversations' ? source.slice((args.page - 1) * batch, args.page * batch) : undefined
+  await mount()
+  const seen = new Set<string>()
+  let maxRows = 0, maxQueueElements = 0
+  for (let page = 0; page < Math.ceil(source.length / batch); page++) {
+    const buttons = queueRows()
+    maxRows = Math.max(maxRows, buttons.length)
+    maxQueueElements = Math.max(maxQueueElements, pick('.sac-queue').querySelectorAll('*').length)
+    for (const item of buttons) seen.add(item.querySelector('strong')!.textContent!)
+    button('Próxima').click()
+    await settle()
+  }
+  expect(seen.size).toBe(1000)
+  expect(maxRows).toBeLessThanOrEqual(30)
+  expect(maxQueueElements).toBeLessThan(450)
+  const pages = calls('list_conversations').map(args => args.page)
+  expect(pages).toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
+  expect(button('Próxima').disabled).toBe(true)
+  expect(calls('conversation_detail')).toEqual([])
+  expect(calls('conversation_messages')).toEqual([])
+  console.info(`DOM de 1.000 conversas: máximo ${maxRows} linhas e ${maxQueueElements} elementos na fila; ${pages.length} GETs IPC (44 páginas + 1 vazia).`)
+})
+
+test('preserva âncora, carrega contato sob demanda e só marca com foco, visibilidade e ponta lida', async () => {
+  let focused = false, hidden = true
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible')
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList)
+  respond = (command, args) => command === 'conversation_messages' && args.before === 5 ? [{ ...initial, id: 4, text: 'Anterior' }, initial] : undefined
+  await mount()
+  expect(pick('.sac-pill').textContent).toContain('4 não lidas')
+  queueRows()[0].click()
+  await settle()
+  expect(calls('conversation_detail').map(args => args.conversationId)).toEqual([41])
+  expect(calls('conversation_messages').map(args => [args.before, args.after])).toEqual([[null, null]])
+  expect(calls('contact_history')).toEqual([])
+  expect(calls('mark_seen')).toEqual([])
+  const box = pick('.sac-thread')
+  Object.defineProperties(box, { scrollHeight: { value: 300 }, clientHeight: { value: 100 } })
+  box.scrollTop = 175
+  focused = true
+  window.dispatchEvent(new Event('focus'))
+  await settle()
+  expect(calls('mark_seen')).toEqual([])
+  hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  expect(calls('mark_seen')).toEqual([])
+  box.scrollTop = 200
+  focused = false
+  window.dispatchEvent(new Event('blur'))
+  box.dispatchEvent(new Event('scroll'))
+  await settle()
+  expect(calls('mark_seen')).toEqual([])
+  focused = true
+  window.dispatchEvent(new Event('focus'))
+  await settle()
+  expect(calls('mark_seen').map(args => args.conversationId)).toEqual([41])
+  expect(pick('.sac-unread').textContent).toContain('1')
+  expect(pick('.sac-pill').textContent).toContain('3 não lidas')
+
+  box.scrollTop = 70
+  const anchor = pick('[data-message-id="5"] .sac-message')
+  const bounds = (top: number) => ({ top, bottom: top + 40 }) as DOMRect
+  vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => bounds(pick('[data-message-id="4"]') ? 55 : 15))
+  button('Carregar mensagens anteriores').click()
+  await settle()
+  expect(box.scrollTop).toBe(110)
+  expect([...box.querySelectorAll('[data-message-id]')].map(element => element.getAttribute('data-message-id'))).toEqual(['4', '5'])
+  expect(calls('mark_seen')).toHaveLength(1)
+  button('Mostrar detalhes').click()
+  await settle()
+  expect(calls('contact_history').map(args => args.contactId)).toEqual([17])
+  expect(pick('.sac-contact').textContent).toContain('sintetico@example.invalid')
+  const search = pick<HTMLInputElement>('input[type="search"]')
+  search.value = 'sintético'
+  search.dispatchEvent(new Event('input', { bubbles: true }))
+  await settle()
+  expect(button('Pendentes').disabled).toBe(true)
+  expect(calls('list_conversations').at(-1)).toMatchObject({ search: 'sintético', filter: 'all', inboxId: null })
+  expect(pick('[data-message-id="4"]').textContent).toContain('Anterior')
+})
+
+test('timeout trava novo POST, eco tardio confirma uma nota e preserva o rascunho público', async () => {
+  let reject!: (reason: string) => void
+  const post = new Promise<never>((_, fail) => { reject = fail })
+  respond = (command) => command === 'send_message' ? post : undefined
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  type('Rascunho público')
+  await settle()
+  button('Nota privada').click()
+  await settle()
+  type('Nota sintética')
+  await settle()
+  button('Salvar nota').click()
+  button('Salvar nota').click()
+  await settle()
+  expect(pick('.sac-attempts').textContent).toContain('Enviando…')
+  expect(calls('send_message')).toHaveLength(1)
+  const [attempt] = calls('send_message')
+  expect(attempt).toMatchObject({ conversationId: 41, text: 'Nota sintética', private: true })
+  reject('uncertain')
+  await settle()
+  expect(pick('.sac-attempts').textContent).toContain('Confirmação de envio incerta')
+  button('Resposta').click()
+  await settle()
+  expect(draft().value).toBe('Rascunho público')
+  expect(button('Enviar').disabled).toBe(true)
+  expect(calls('send_message')).toHaveLength(1)
+
+  const message: Msg = { ...initial, id: 900, createdAt: initial.createdAt + 1, kind: 'note', text: attempt.text, echoId: attempt.echoId, status: 'sent' }
+  cable({ kind: 'message', message }, 1)
+  cable({ kind: 'message', message }, 1)
+  await settle()
+  expect(document.querySelectorAll('[data-message-id="900"]')).toHaveLength(1)
+  expect(pick('[data-message-id="900"]').textContent).toContain('Aceita pelo servidor')
+  expect(document.querySelector('.sac-attempts')).toBeNull()
+  expect(draft().value).toBe('Rascunho público')
+  expect(calls('send_message')).toHaveLength(1)
+})
+
+test('App troca geração e descarta eventos e rascunho da conta anterior', async () => {
+  respond = (command) => command === 'switch_account' ? { kind: 'signedIn', session: { ...session, generation: 2, accountId: 22 } } : undefined
+  await mount(true)
+  queueRows()[0].click()
+  await settle()
+  type('Somente conta A')
+  const oldReceive = channels.get(1)!.onmessage
+  const chooser = pick<HTMLSelectElement>('[aria-label="Trocar conta"]')
+  chooser.value = '22'
+  chooser.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  cable({ kind: 'online' }, 2)
+  await settle()
+  expect(calls('stop_cable').map(args => args.generation)).toEqual([1])
+  expect(queueRows()[0].textContent).toContain('Contato B 41')
+  queueRows()[0].click()
+  await settle()
+  oldReceive({ generation: 1, kind: 'message', message: { ...initial, id: 900, text: 'Evento da conta X' } })
+  await settle()
+  expect(draft().value).toBe('')
+  expect(document.querySelector('[data-message-id="900"]')).toBeNull()
+})
+
+test('rejeição definitiva recupera apenas o rascunho privado na conversa certa', async () => {
+  respond = (command, args) => {
+    if (command === 'conversation_detail') return { ...row(args.conversationId), canReply: args.conversationId !== 41 }
+    if (command === 'send_message') return Promise.reject('failed')
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  expect(draft().readOnly).toBe(true)
+  button('Nota privada').click()
+  await settle()
+  type('Nota recusada')
+  await settle()
+  button('Salvar nota').click()
+  await settle()
+  expect(pick('.sac-attempts').textContent).toContain('O servidor recusou o envio')
+  queueRows()[1].click()
+  await settle()
+  type('Rascunho de outra conversa')
+  await settle()
+  expect(document.querySelector('.sac-attempts')).toBeNull()
+  queueRows()[0].click()
+  await settle()
+  button('Recuperar no rascunho').click()
+  await settle()
+  expect(draft().value).toBe('Nota recusada')
+  expect(button('Nota privada').getAttribute('aria-pressed')).toBe('true')
+  queueRows()[1].click()
+  await settle()
+  expect(draft().value).toBe('Rascunho de outra conversa')
+  expect(calls('send_message')).toHaveLength(1)
+})
+
+test('erro session fecha a estação antes de restaurar o perfil em Rust', async () => {
+  respond = (command) => {
+    if (command === 'conversation_detail') return Promise.reject('session')
+    if (command === 'restore_session' && calls('restore_session').length > 1) return { kind: 'signedOut' }
+  }
+  await mount(true)
+  queueRows()[0].click()
+  await settle()
+  expect(calls('restore_session')).toHaveLength(2)
+  expect(calls('stop_cable').map(args => args.generation)).toEqual([1])
+  expect(queueRows()).toEqual([])
+  expect(calls('conversation_messages')).toEqual([])
+  expect(document.querySelector('input[type="password"]')).not.toBeNull()
+})
