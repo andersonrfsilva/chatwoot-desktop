@@ -242,6 +242,37 @@ test('preserva âncora, carrega contato sob demanda e só marca com foco, visibi
   expect(pick('[data-message-id="4"]').textContent).toContain('Anterior')
 })
 
+test('envio e mensagem recebida preservam o histórico quando o operador saiu da ponta', async () => {
+  let accept!: (message: Msg) => void
+  const post = new Promise<Msg>(resolve => { accept = resolve })
+  respond = command => command === 'send_message' ? post : undefined
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  const box = pick('.sac-thread')
+  Object.defineProperties(box, { scrollHeight: { value: 300 }, clientHeight: { value: 100 } })
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(box, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList)
+  box.scrollTop = 180
+  box.dispatchEvent(new Event('scroll'))
+  const quote = button('Citar')
+  type('Resposta')
+  await settle()
+  button('Enviar').click()
+  await settle()
+  expect(quote.isConnected).toBe(true)
+  expect(quote.disabled).toBe(true)
+  expect(document.querySelector('.sac-attempts')).toBeNull()
+  cable({ kind: 'message', message: { ...initial, id: 6 } })
+  await settle()
+  expect(box.scrollTop).toBe(180)
+  expect(pick('.sac-jump').textContent).toContain('Ir para novas mensagens')
+  accept({ ...initial, id: 7, kind: 'outgoing', echoId: calls('send_message')[0].echoId })
+  await settle()
+  expect(box.scrollTop).toBe(180)
+  expect(quote.disabled).toBe(false)
+})
+
 test('timeout trava novo POST, eco tardio confirma uma nota e preserva o rascunho público', async () => {
   let reject!: (reason: string) => void
   const post = new Promise<never>((_, fail) => { reject = fail })
@@ -258,7 +289,7 @@ test('timeout trava novo POST, eco tardio confirma uma nota e preserva o rascunh
   button('Salvar nota').click()
   button('Salvar nota').click()
   await settle()
-  expect(pick('.sac-attempts').textContent).toContain('Enviando…')
+  expect(button('Enviando…').disabled).toBe(true)
   expect(calls('send_message')).toHaveLength(1)
   const [attempt] = calls('send_message')
   expect(attempt).toMatchObject({ conversationId: 41, text: 'Nota sintética', private: true })

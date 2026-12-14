@@ -87,6 +87,7 @@ function accessError(id: number, reason: unknown) { props.live?.accessError(id, 
 const busyById = reactive(new Set<number>())
 const errorById = reactive(new Map<number, string>())
 const pendingHere = computed(() => props.live?.pending.filter(item => item.conversationId === selected.value?.id) ?? [])
+const attempts = computed(() => pendingHere.value.filter(item => item.state !== 'sending'))
 const otherUncertain = computed(() => props.live?.pending.filter(item => item.state === 'uncertain' && item.conversationId !== selected.value?.id))
 const pendingLabel = { sending: 'Enviando…', accepted: 'Aceita pelo servidor', failed: 'O servidor recusou o envio', uncertain: 'Confirmação de envio incerta' }
 const composer = useTemplateRef('composer')
@@ -119,7 +120,8 @@ const actionBlock = computed(() => props.connection !== 'online' ? {
 const messageBlock = computed(() => {
   if (actionBlock.value) return actionBlock.value
   if (!props.live) return props.actions.send ? '' : 'Envio indisponível. O serviço de mensagens não está ativo.'
-  if (pendingHere.value.some(item => item.state === 'uncertain' || item.state === 'sending')) {
+  if (pendingHere.value.some(item => item.state === 'sending')) return 'Aguarde o envio.'
+  if (pendingHere.value.some(item => item.state === 'uncertain')) {
     return 'Aguarde ou confira o envio anterior antes de enviar novamente.'
   }
   if (props.live.canSend) return ''
@@ -349,11 +351,11 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
           :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="quoteId = $event.id" @access-error="accessError"
           :data="thread" :active="activeThread" :live="Boolean(live)" :has-older="live?.hasOlder" :older-loading="live?.olderLoading" :has-newer="live?.hasNewer" :load-older="live?.loadOlder" :return-to-tail="live?.returnToTail" @retry="emit('retryThread', selected.id)" @at-tail="live?.atTail($event)" />
         <div v-if="thread.state === 'ready'" class="sac-composer-area">
-          <ul v-if="pendingHere.length" class="sac-attempts" aria-label="Envios desta conversa">
-            <li v-for="item in pendingHere" :key="item.echoId">
+          <ul v-if="attempts.length" class="sac-attempts" aria-label="Envios desta conversa">
+            <li v-for="item in attempts" :key="item.echoId">
               <strong role="status">{{ item.private ? 'Nota privada · ' : 'Resposta · ' }}{{ pendingLabel[item.state] }}</strong>
               <p v-if="item.text">{{ item.text }}</p>
-              <p v-if="item.attachment">{{ item.state === 'sending' ? 'Com anexo' : 'Para reenviar, selecione o anexo novamente.' }}</p>
+              <p v-if="item.attachment">Para reenviar, selecione o anexo novamente.</p>
               <button v-if="item.state === 'uncertain' && !item.reconciled" class="sac-button" type="button" @click="live?.reconcile()">Conferir histórico</button>
               <template v-if="item.state === 'failed' || (item.state === 'uncertain' && item.reconciled)">
                 <p v-if="item.state === 'uncertain'">O histórico não confirmou o envio. Uma nova tentativa pode duplicar a mensagem.</p>

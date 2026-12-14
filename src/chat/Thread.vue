@@ -59,11 +59,11 @@ async function jump() {
   viewport.value?.focus({ preventScroll: true })
   bottom()
 }
-watch(() => [props.data.state, props.data.messages.at(-1)?.id] as const, async ([state, tail], previous) => {
+watch([() => props.data.state, () => props.data.messages.at(-1)?.id], async ([state, tail], previous) => {
   if (props.live) emit('atTail', false)
   if (state !== 'ready') { unseen.value = 0; return }
   const previousTail = previous?.[1]
-  const follow = !paging && !props.hasNewer && (previousTail === undefined || (props.active && pinned() && (!props.live || readable())))
+  const follow = !paging && !props.hasNewer && (previousTail === undefined || (props.active && pinned(props.live ? 2 : 32) && (!props.live || readable())))
   if (!follow && tail !== previousTail && previousTail !== undefined && !paging && tail !== undefined) {
     const boundary = props.data.messages.findIndex(message => message.id === previousTail)
     unseen.value += boundary >= 0 ? props.data.messages.length - boundary - 1 : 1
@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
               <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
             </template>
             <small v-if="message.status">{{ ({ sent: 'Aceita pelo servidor', delivered: 'Entregue', read: 'Lida', failed: 'Falha no canal' } as Record<string, string>)[message.status] ?? 'Aceita pelo servidor' }}</small>
-            <button v-if="canQuote && message.kind !== 'note'" class="quote" type="button" @click="emit('quote', message)">Citar</button>
+            <button v-if="live && message.kind !== 'note'" :disabled="!canQuote" class="quote" type="button" @click="emit('quote', message)">Citar</button>
           </article>
         </li>
       </ol>
@@ -123,4 +123,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .quote { color: inherit; font-size: .75rem; min-height: 1.75rem; background: transparent; text-decoration: underline; border: none; }
+/* Não redimensionar todo o histórico enquanto a conversa sincroniza. */
+.quote:disabled { visibility: hidden; }
 </style>
