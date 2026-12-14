@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "chatwoot-desktop"
-version = "0.1.0-rc.9"
+version = "0.1.0-rc.10"
 dependencies = [
  "base64 0.22.1",
  "block2",

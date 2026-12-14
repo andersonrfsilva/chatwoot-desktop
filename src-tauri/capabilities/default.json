@@ -25,6 +25,7 @@
     "allow-list-inboxes",
     "allow-conversation-detail",
     "allow-contact-history",
+    "allow-rename-contact",
     "allow-mark-seen",
     "allow-conversation-messages",
     "allow-send-message",

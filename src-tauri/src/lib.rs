@@ -90,6 +90,7 @@ pub fn run() {
             conversations::list_inboxes,
             conversations::conversation_detail,
             conversations::contact_history,
+            conversations::rename_contact,
             conversations::mark_seen,
             messages::conversation_messages,
             messages::send_message,

@@ -25,6 +25,34 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+test('leituras iniciadas na reconexão não desfazem o nome confirmado depois', async () => {
+  const old = deferred<Row>()
+  const saving = deferred<string>()
+  let reconnecting = false
+  native.invoke.mockImplementation(async cmd => {
+    if (cmd === 'list_conversations') return [reconnecting ? await old.promise : row(41)]
+    if (cmd === 'conversation_detail') return reconnecting ? old.promise : row(41)
+    if (cmd === 'contact_history') return { history: [] }
+    if (cmd === 'rename_contact') return saving.promise
+    return []
+  })
+  const { desk, event } = mount()
+  event()
+  desk.select(41)
+  await vi.waitFor(() => expect(desk.detail.value?.id).toBe(41))
+  await desk.loadHistory()
+  const save = desk.renameContact('Ana')
+  reconnecting = true
+  event({ kind: 'offline' })
+  event()
+  saving.resolve('Ana')
+  await save
+  old.resolve({ ...row(41), status: 'pending' })
+  await vi.waitFor(() => expect(desk.detail.value?.status).toBe('pending'))
+  expect(desk.detail.value?.name).toBe('Ana')
+  expect(desk.rows.value[0]).toMatchObject({ name: 'Ana', status: 'pending' })
+})
+
 test('aguarda assinatura; busca global cancela a consulta anterior e descarta respostas invertidas', async () => {
   const slow = deferred<Row[]>(), fast = deferred<Row[]>()
   native.invoke.mockImplementation(async (cmd, { filter, search }) => cmd === 'list_conversations' ? search ? fast.promise : filter === 'pending' ? slow.promise : [] : [])

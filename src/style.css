@@ -226,7 +226,12 @@ body { margin: 0; }
 .sac-contact-body { overflow: auto; }
 .sac-contact-card { padding: 1rem .85rem; text-align: center; }
 .sac-contact-card .sac-avatar { width: 3rem; height: 3rem; font-size: 1rem; margin-bottom: .35rem; }
-.sac-contact-card h3 { font-size: 1.02rem; }
+.sac-contact-card h3 { font-size: 1.02rem; overflow-wrap: anywhere; }
+.sac-contact-name, .sac-contact-card form { display: flex; align-items: center; justify-content: center; gap: .4rem; }
+.sac-contact-name .sac-icon-button { min-height: 2rem; width: 2rem; flex: none; border-color: transparent; }
+.sac-contact-card form { flex-wrap: wrap; margin-bottom: .4rem; }
+.sac-contact-card input { width: 100%; min-width: 0; padding: .55rem; border: 1px solid var(--sac-control-line); border-radius: .5rem; color: inherit; background: var(--sac-surface); }
+.sac-contact-card [role="alert"] { width: 100%; color: inherit; }
 .sac-contact-card p, .sac-contact-lines, .sac-contact-block dd, .sac-contact-history p { font-size: .75rem; color: var(--sac-muted); }
 .sac-contact-block { padding: .85rem; border-top: 1px solid var(--sac-line); }
 .sac-contact-block h3 { font-size: .86rem; margin-bottom: .45rem; }

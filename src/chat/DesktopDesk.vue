@@ -127,6 +127,8 @@ const live = computed(() => ({
   page: { number: page.value + 1, previous: page.value > 0, next: end.value < rows.value.length || desk.hasMore.value, loading: loading.value },
   hasOlder: desk.hasOlder.value && threadState.value === 'ready', olderLoading: desk.olderLoading.value || threadLoading.value, hasNewer: desk.hasNewer.value,
   contactState: contactState.value, canSend: desk.canSend.value, pending: desk.pending.value,
+  contactId: detail.value?.contactId, renameContact: desk.renameContact,
+  renaming: Boolean(detail.value?.contactId && desk.renaming.has(detail.value.contactId)),
   pageBy, loadOlder: desk.loadOlder, returnToTail: desk.returnToTail, loadHistory: desk.loadHistory,
   options: desk.options, change: desk.change, blocked: desk.blocked, accessError: desk.accessError,
   expired: () => desk.sessionExpired('session'),

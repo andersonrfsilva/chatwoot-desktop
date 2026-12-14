@@ -1,8 +1,40 @@
 <script setup lang="ts">
+import { nextTick, ref, useTemplateRef } from 'vue'
 import Icon from './Icon.vue'
 import { initials, type Contact, type Conversation, type LoadState } from './model'
-defineProps<{ row: Conversation; contact?: Contact; state?: LoadState }>()
+const props = defineProps<{ row: Conversation; contact?: Contact; state?: LoadState; rename?: (name: string) => Promise<void>; saving?: boolean }>()
 const emit = defineEmits<{ close: []; retry: [] }>()
+const draft = ref<string | null>(null)
+const error = ref('')
+const field = useTemplateRef<HTMLInputElement>('field')
+const editButton = useTemplateRef<HTMLButtonElement>('editButton')
+
+async function edit(open: boolean) {
+  if (props.saving) return
+  error.value = ''
+  draft.value = open ? props.row.name : null
+  await nextTick()
+  if (open) { field.value?.focus(); field.value?.select() }
+  else editButton.value?.focus()
+}
+
+async function save() {
+  const name = draft.value?.trim()
+  if (!props.rename || props.saving) return
+  if (!name) { error.value = 'Informe o nome do contato.'; field.value?.focus(); return }
+  if (name === props.row.name) return edit(false)
+  error.value = ''
+  try {
+    await props.rename(name)
+    await edit(false)
+  } catch (reason) {
+    error.value = reason === 'forbidden' ? 'Sem permissão para editar este contato.'
+      : reason === 'uncertain' ? 'Alteração não confirmada. Confira o contato antes de tentar novamente.'
+        : 'Não foi possível salvar o nome. Tente novamente.'
+    await nextTick()
+    field.value?.focus()
+  }
+}
 </script>
 
 <template>
@@ -11,7 +43,18 @@ const emit = defineEmits<{ close: []; retry: [] }>()
     <div class="sac-contact-body">
       <div class="sac-contact-card">
         <span class="sac-avatar" :data-tone="row.id % 4" aria-hidden="true">{{ initials(row.name) }}</span>
-        <h3>{{ row.name }}</h3><p>Contato · {{ row.inbox }}</p>
+        <form v-if="draft !== null" :aria-busy="saving" @submit.prevent="save" @keydown.esc.stop.prevent="edit(false)">
+          <input ref="field" v-model="draft" aria-label="Nome do contato" maxlength="255" required :disabled="saving"
+            :aria-describedby="error ? 'sac-name-error' : undefined" @input="error = ''" />
+          <p v-if="error" id="sac-name-error" role="alert">{{ error }}</p>
+          <button class="sac-button sac-primary" :disabled="saving">{{ saving ? 'Salvando…' : 'Salvar' }}</button>
+          <button class="sac-button" type="button" :disabled="saving" @click="edit(false)">Cancelar</button>
+        </form>
+        <div v-else class="sac-contact-name">
+          <h3>{{ row.name }}</h3>
+          <button v-if="rename && contact" ref="editButton" type="button" class="sac-icon-button" aria-label="Editar nome do contato" title="Editar nome do contato" :disabled="saving" @click="edit(true)"><Icon name="edit" /></button>
+        </div>
+        <p>Contato · {{ row.inbox }}</p>
       </div>
       <template v-if="row.labels || contact">
         <section class="sac-contact-block"><h3>Atribuição</h3><dl><div><dt>Equipe</dt><dd>{{ row.team || contact?.team || 'Sem equipe' }}</dd></div><div><dt>Responsável</dt><dd>{{ row.assignee || contact?.assignee || 'Sem responsável' }}</dd></div></dl></section>

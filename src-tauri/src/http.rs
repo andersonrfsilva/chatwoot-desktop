@@ -45,7 +45,7 @@ pub enum Route {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Resource {
-    Conversations, Search, Inboxes, Conversation(u64), Contact(u64), History(u64),
+    Conversations, Search, Inboxes, Conversation(u64), Contact(u64), RenameContact(u64), History(u64),
     Notifications,
     Messages(u64), Seen(u64), Send(u64),
     Agents, Teams, Labels, CannedResponses,
@@ -60,7 +60,7 @@ impl Resource {
             Self::Inboxes => "inboxes".into(),
             Self::Notifications => "notifications".into(),
             Self::Conversation(id) => format!("conversations/{id}"),
-            Self::Contact(id) => format!("contacts/{id}"),
+            Self::Contact(id) | Self::RenameContact(id) => format!("contacts/{id}"),
             Self::History(id) => format!("contacts/{id}/conversations"),
             Self::Messages(id) | Self::Send(id) => format!("conversations/{id}/messages"),
             Self::Seen(id) => format!("conversations/{id}/update_last_seen"),
@@ -134,6 +134,7 @@ impl Http {
             Route::Account(id, ref resource) => {
                 let url = format!("{origin}/api/v1/accounts/{id}/{}", resource.path());
                 match resource {
+                    Resource::RenameContact(_) => client.put(url),
                     Resource::Seen(_) | Resource::Send(_) | Resource::Assign(_)
                     | Resource::SetLabels(_) | Resource::ToggleStatus(_) => client.post(url),
                     _ => client.get(url),

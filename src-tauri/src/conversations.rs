@@ -157,6 +157,26 @@ pub async fn contact_history(state: State<'_, Sessions>, generation: u64, contac
     Ok(ContactHistory { email: string(&contact["email"]).map(str::to_owned), phone: string(&contact["phone_number"]).map(str::to_owned), history })
 }
 
+fn confirmed_name(body: &Value, contact_id: u64) -> Result<String> {
+    let contact = &body["payload"];
+    if contact["id"].as_u64() != Some(contact_id) { return Err("uncertain"); }
+    string(&contact["name"]).map(str::to_owned).ok_or("uncertain")
+}
+
+#[tauri::command]
+pub async fn rename_contact(state: State<'_, Sessions>, generation: u64, conversation_id: u64, contact_id: u64, name: String) -> Result<String> {
+    let name = name.trim();
+    if !valid_id(contact_id) || name.is_empty() || name.chars().count() > 255 || name.contains(char::is_control) {
+        return Err("failed");
+    }
+    if detail(&state, generation, conversation_id).await?.contact_id != Some(contact_id) {
+        return Err("conflict");
+    }
+    let body = state.resource(generation, Resource::RenameContact(contact_id), &[],
+        Some(serde_json::json!({ "name": name })), None).await?;
+    confirmed_name(&body, contact_id)
+}
+
 #[derive(Serialize)]
 pub struct Seen { id: u64, unread: u64 }
 
@@ -175,6 +195,14 @@ pub async fn mark_seen(window: tauri::WebviewWindow, state: State<'_, Sessions>,
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rename_requires_the_expected_contact_and_a_confirmed_name() {
+        let response = json!({"payload":{"id":17,"name":"José Lima"}});
+        assert_eq!(confirmed_name(&response, 17).as_deref(), Ok("José Lima"));
+        assert_eq!(confirmed_name(&response, 18), Err("uncertain"));
+        assert_eq!(confirmed_name(&json!({"payload":{"id":17,"name":" "}}), 17), Err("uncertain"));
+    }
 
     #[test]
     fn conversations_pending_is_not_an_assignee_and_search_uses_only_page_and_q() {

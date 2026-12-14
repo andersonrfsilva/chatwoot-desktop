@@ -242,6 +242,47 @@ test('preserva âncora, carrega contato sob demanda e só marca com foco, visibi
   expect(pick('[data-message-id="4"]').textContent).toContain('Anterior')
 })
 
+test('edição de nome cancela, mantém o texto em erro e aplica só a confirmação do contato', async () => {
+  respond = cmd => {
+    if (cmd === 'list_conversations') return [{ ...row(41), contactId: 17 }, { ...row(42), contactId: 18 }, { ...row(43), contactId: 17 }]
+    if (cmd === 'rename_contact') return calls(cmd).length === 1 ? Promise.reject('forbidden') : 'Ana Lima'
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  button('Mostrar detalhes')?.click()
+  await settle()
+  const edit = () => button('Editar nome do contato').click()
+  const fill = (name: string) => {
+    const input = pick<HTMLInputElement>('.sac-contact input')
+    input.value = name
+    input.dispatchEvent(new Event('input'))
+  }
+  edit()
+  await settle()
+  fill('Descartar')
+  pick('.sac-contact input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await settle()
+  expect(document.activeElement).toBe(button('Editar nome do contato'))
+  edit()
+  await settle()
+  fill('   ')
+  pick('.sac-contact form button').click()
+  await settle()
+  expect(calls('rename_contact')).toEqual([])
+  fill('  ana lima  ')
+  pick('.sac-contact form button').click()
+  await settle()
+  expect(pick('.sac-contact [role=alert]').textContent).toContain('Sem permissão')
+  expect(pick<HTMLInputElement>('.sac-contact input').value).toBe('  ana lima  ')
+  expect(queueRows()[0].textContent).toContain('Contato A 41')
+  pick('.sac-contact form button').click()
+  await settle()
+  expect(calls('rename_contact').at(-1)).toEqual({ generation: 1, conversationId: 41, contactId: 17, name: 'ana lima' })
+  expect(pick('.sac-contact-card h3').textContent).toBe('Ana Lima')
+  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Ana Lima', 'Contato A 42', 'Ana Lima'])
+})
+
 test('envio e mensagem recebida preservam o histórico quando o operador saiu da ponta', async () => {
   let accept!: (message: Msg) => void
   const post = new Promise<Msg>(resolve => { accept = resolve })

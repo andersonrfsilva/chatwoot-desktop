@@ -19,7 +19,7 @@ fn belongs_to_account(body: &Value, resource: Resource, account: u64) -> bool {
         Resource::Teams | Resource::CannedResponses => body,
         Resource::Agents | Resource::Labels => &body["payload"],
         Resource::Messages(_) | Resource::Inboxes | Resource::History(_) => &body["payload"],
-        Resource::Contact(_) => return matches(&body["payload"]),
+        Resource::Contact(_) | Resource::RenameContact(_) => return matches(&body["payload"]),
         _ => return true,
     };
     items.as_array().is_none_or(|items| items.iter().all(matches))
@@ -124,7 +124,7 @@ impl Sessions {
             (active.profile.as_ref().ok_or("stale")?.account_id, active.credentials.clone(), queue)
         };
         let is_send = matches!(resource, Resource::Send(_) | Resource::Assign(_)
-            | Resource::SetLabels(_) | Resource::ToggleStatus(_));
+            | Resource::SetLabels(_) | Resource::ToggleStatus(_) | Resource::RenameContact(_));
         let response = scoped(&mut scope, &mut queue,
             self.http.request(Route::Account(account, resource), Some(&credentials), body, query, form)).await?;
         let (mut state, cancel) = scoped(&mut scope, &mut queue, self.lock()).await?.map_err(|_| "stale")?;

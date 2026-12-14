@@ -4,18 +4,18 @@
 
 Cliente não oficial para agentes que usam o Chatwoot no Linux ou macOS, com suporte experimental ao Windows x64. Permite acompanhar a fila, responder a clientes e registrar notas privadas em uma interface própria, feita com Vue 3, Rust e Tauri 2.
 
-**RC9 para testes.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Use uma conta de teste. A RC9 traz zoom em imagens, reprodução de vídeo por trechos e transferência de anexos de até 40 MiB.
+**RC10 para testes.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Use uma conta de teste. Em **Detalhes do contato**, clique no lápis ao lado do nome. Enter salva o nome no Chatwoot para todas as conversas do contato; Esc cancela.
 
 ## Baixar e abrir
 
-Na [RC9 (v0.1.0-rc.9)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.9), abra **Assets**. Os pacotes aparecem após a compilação de cada plataforma, iniciada quando a versão é publicada. Se faltar algum, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
+Na [RC10 (v0.1.0-rc.10)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.10), abra **Assets**. Os pacotes aparecem após a compilação de cada plataforma, iniciada quando a versão é publicada. Se faltar algum, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
 
 | Sistema | Arquivo e instruções |
 | --- | --- |
-| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
-| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
-| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-v0.1.0-rc.9-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
-| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-v0.1.0-rc.9-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
+| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-v0.1.0-rc.10-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
+| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-v0.1.0-rc.10-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
+| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-v0.1.0-rc.10-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
+| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-v0.1.0-rc.10-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
 
 Os pacotes não têm assinatura de distribuição nem notarização da Apple. O sistema pode bloquear a abertura. Confira a origem do arquivo e siga a política de segurança da sua organização. Não há atualização automática por padrão. Consulte [todas as versões](https://github.com/andersonrfsilva/chatwoot-desktop/releases) para atualizar manualmente.
 

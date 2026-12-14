@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
     contactState: LoadState; canSend: boolean; pending: readonly PendingMessage[]
     pageBy: (direction: -1 | 1) => void; loadOlder: () => Promise<unknown>; returnToTail: () => Promise<unknown>
     loadHistory: () => unknown; atTail: (value: boolean) => void
+    contactId?: number; renameContact: (name: string) => Promise<void>; renaming: boolean
     options: (id: number) => Promise<AssignmentOptions | undefined>
     change: (id: number, intent: ConversationChange) => Promise<void>
     feedback?: string; blocked: ReadonlySet<number>; accessError: (id: number, reason: unknown) => void
@@ -405,7 +406,9 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
       </template>
       <div v-else class="sac-state"><Icon name="chat" /><h2>Nenhuma conversa aberta</h2><p>{{ queueState === 'unavailable' ? 'O histórico estará disponível quando o serviço de atendimento estiver ativo.' : 'Selecione uma conversa na fila para ver o histórico.' }}</p></div>
     </main>
-    <ContactPanel v-if="selected && thread.state !== 'forbidden'" v-show="detailsOpen" :row="selected" :contact="thread.contact" :state="live?.contactState" @retry="live?.loadHistory()" @close="toggleDetails(false)" />
+    <ContactPanel v-if="selected && thread.state !== 'forbidden'" v-show="detailsOpen" :key="`${selected.id}:${live?.contactId}:${detailsOpen}`"
+      :row="selected" :contact="thread.contact" :state="live?.contactState" :rename="live?.renameContact" :saving="live?.renaming"
+      @retry="live?.loadHistory()" @close="toggleDetails(false)" />
     <dialog ref="dialog" class="sac-dialog" aria-labelledby="sac-dialog-title" @close="restoreDialogFocus" @cancel="installing && $event.preventDefault()">
       <header><h2 id="sac-dialog-title">{{ { settings: 'Configurações', notices: 'Avisos', transfer: 'Transferir conversa', resolve: 'Resolver conversa', reopen: 'Reabrir conversa', manage: 'Gerenciar conversa' }[dialogKind] }}</h2><form method="dialog"><button type="submit" :disabled="installing" class="sac-icon-button" aria-label="Fechar"><Icon name="close" /></button></form></header>
       <template v-if="dialogKind === 'settings'">

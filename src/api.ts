@@ -44,6 +44,8 @@ export const deskApi = {
     invoke<Row>('conversation_detail', { generation, conversationId }),
   history: (generation: number, contactId: number) =>
     invoke<ContactHistory>('contact_history', { generation, contactId }),
+  renameContact: (generation: number, conversationId: number, contactId: number, name: string) =>
+    invoke<string>('rename_contact', { generation, conversationId, contactId, name }),
   messages: (generation: number, conversationId: number, before: number | null, after: number | null) =>
     invoke<Msg[]>('conversation_messages', { generation, conversationId, before, after }),
   seen: (generation: number, conversationId: number) =>

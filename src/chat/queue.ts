@@ -37,12 +37,13 @@ export function useDesk(session: Session, revalidate: () => void) {
   const { messages, hasOlder, hasNewer, olderLoading, atTail } = thread
   const visible = ref(document.visibilityState === 'visible' && document.hasFocus())
   let live = true, page = 0, listRequest = 0, inboxRequest = 0, detailRequest = 0, historyRequest = 0
-  let visit = 0, windowVersion = 0, tip = 0, seenTip = -1, incomingTip = 0, seenVersion = 0
+  let visit = 0, windowVersion = 0, tip = 0, seenTip = -1, incomingTip = 0, confirmationVersion = 0
   let syncing = false, again = false, latestRequested = false, cableRevision = 0
   let queueDirty = false
   let queueTimer: ReturnType<typeof setTimeout> | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
   const seen = new Map<number, { version: number; unread: number }>()
+  const renamed = new Map<number, { version: number; name: string }>()
   const sending = reactive(new Set<number>())
   const blocked = reactive(new Set<number>())
   const changing = reactive(new Set<number>())
@@ -67,15 +68,17 @@ export function useDesk(session: Session, revalidate: () => void) {
     return reason === 'forbidden' ? 'forbidden' : 'failed'
   }
 
-  function preserveSeen(row: Row, startedAt: number) {
+  function preserveConfirmed(row: Row, startedAt: number) {
     const newer = seen.get(row.id)
+    const rename = row.contactId && renamed.get(row.contactId)
+    if (rename && rename.version > startedAt) row = { ...row, name: rename.name }
     return newer && newer.version > startedAt ? { ...row, unread: newer.unread } : row
   }
 
   async function list(nextPage: number, preserve = false) {
     if (!live || connection.value === 'connecting') return
     const own = ++listRequest
-    const seenAt = seenVersion
+    const seenAt = confirmationVersion
     const query = search.value.trim()
     const which = query ? 'all' : filter.value, inbox = query ? null : inboxId.value
     loading.value = true
@@ -85,11 +88,11 @@ export function useDesk(session: Session, revalidate: () => void) {
       if (!live || own !== listRequest) return
       const batch = blocked.size ? response.filter(row => !blocked.has(row.id)) : response
       if (preserve && page > 1) {
-        const updated = new Map(batch.map(row => [row.id, preserveSeen(row, seenAt)]))
+        const updated = new Map(batch.map(row => [row.id, preserveConfirmed(row, seenAt)]))
         rows.value = [...updated.values(), ...rows.value.filter(row => !updated.has(row.id))]
       } else {
         const byId = new Map(nextPage === 1 ? [] : rows.value.map(row => [row.id, row]))
-        for (const row of batch) byId.set(row.id, preserveSeen(row, seenAt))
+        for (const row of batch) byId.set(row.id, preserveConfirmed(row, seenAt))
         rows.value = [...byId.values()]
         page = nextPage
         hasMore.value = batch.length > 0
@@ -102,6 +105,7 @@ export function useDesk(session: Session, revalidate: () => void) {
         hasMore.value = false
         composer.redact()
         feedback.clear()
+        renamed.clear()
         select(null)
       }
     } finally {
@@ -165,7 +169,7 @@ export function useDesk(session: Session, revalidate: () => void) {
 
   async function change(id: number, intent: ConversationChange) {
     if (!live || detail.value?.id !== id || !canSend.value) return
-    const seenAt = seenVersion
+    const seenAt = confirmationVersion
     const detailAt = detailRequest
     changing.add(id)
     feedback.delete(id)
@@ -173,7 +177,7 @@ export function useDesk(session: Session, revalidate: () => void) {
       const row = await deskApi.change(generation, id, intent)
       if (!live || blocked.has(id) || error.value === 'forbidden') return
       if (row.id !== id) throw new Error('Conversa divergente')
-      const confirmed = preserveSeen(row, seenAt)
+      const confirmed = preserveConfirmed(row, seenAt)
       if (detail.value?.id === id && detailRequest === detailAt) projectDetail(confirmed)
       if (history.value) {
         history.value = { ...history.value, history: history.value.history.map(item => item.id === id ? { ...item, status: row.status } : item) }
@@ -208,12 +212,12 @@ export function useDesk(session: Session, revalidate: () => void) {
   }
 
   async function loadDetail(id: number) {
-    const own = ++detailRequest, opened = visit, seenAt = seenVersion
+    const own = ++detailRequest, opened = visit, seenAt = confirmationVersion
     try {
       const row = await deskApi.detail(generation, id)
       if (!live || own !== detailRequest || opened !== visit) return
       blocked.delete(id)
-      projectDetail(preserveSeen(row, seenAt))
+      projectDetail(preserveConfirmed(row, seenAt))
       threadError.value = null
       return true
     } catch (reason) {
@@ -221,6 +225,28 @@ export function useDesk(session: Session, revalidate: () => void) {
       if (!live || own !== detailRequest || opened !== visit) return
       if (reason === 'forbidden') deny(id)
       else threadError.value = failure(reason)
+    }
+  }
+
+  const renaming = reactive(new Set<number>())
+  async function renameContact(name: string) {
+    const row = detail.value
+    if (!live || !row?.contactId || !history.value || renaming.has(row.contactId)) throw 'stale'
+    const { id, contactId } = row
+    renaming.add(contactId)
+    try {
+      const confirmed = await deskApi.renameContact(generation, id, contactId, name)
+      if (!live) return
+      renamed.set(contactId, { version: ++confirmationVersion, name: confirmed })
+      if (detail.value?.contactId === contactId) detail.value = { ...detail.value, name: confirmed }
+      rows.value = rows.value.map(item => item.contactId === contactId || (item.id === id && !item.contactId)
+        ? { ...item, name: confirmed } : item)
+    } catch (reason) {
+      sessionExpired(reason)
+      if (live && reason === 'conflict' && selectedId.value === id) void loadDetail(id)
+      throw reason
+    } finally {
+      renaming.delete(contactId)
     }
   }
 
@@ -408,7 +434,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     try {
       const result = await deskApi.seen(generation, id)
       if (!live || result.id !== id || blocked.has(id) || opened !== visit || subscribed !== cableRevision || started !== tip) return
-      seen.set(id, { version: ++seenVersion, unread: result.unread })
+      seen.set(id, { version: ++confirmationVersion, unread: result.unread })
       rows.value = rows.value.map(row => row.id === id ? { ...row, unread: result.unread } : row)
       if (detail.value?.id === id) detail.value = { ...detail.value, unread: result.unread }
     } catch (reason) {
@@ -623,6 +649,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     threadReady.value = loading.value = hasMore.value = threadLoading.value = historyLoading.value = false
     composer.cursors.clear()
     seen.clear()
+    renamed.clear()
     blocked.clear()
     sending.clear()
     reconciling.clear()
@@ -670,7 +697,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     options, change, changing, sending, feedback, blocked, accessError, sessionExpired,
     loading, hasMore, olderLoading, hasOlder, hasNewer, error, threadError, historyError, inboxError,
     connection, canSend, threadLoading, historyLoading, unreadNotifications, storageError: composer.storageError,
-    select, loadOlder, returnToTail, loadHistory, send, reconcile, dismiss, refresh,
+    select, loadOlder, returnToTail, loadHistory, renameContact, renaming, send, reconcile, dismiss, refresh,
     loadMore: () => !loading.value && hasMore.value ? list(page + 1) : undefined,
     setAtTail(value: boolean) { atTail.value = value },
   }
