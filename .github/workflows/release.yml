@@ -3,6 +3,17 @@ name: Release binaries
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing annotated release tag to rebuild
+        required: true
+        type: string
+      os:
+        description: Platform to rebuild
+        required: true
+        type: choice
+        options: [ubuntu-24.04, windows-2025, macos-15]
 
 permissions:
   contents: write
@@ -12,18 +23,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ inputs.os && fromJSON(format('["{0}"]', inputs.os)) || fromJSON('["ubuntu-24.04","windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
           fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -32,8 +44,8 @@ jobs:
         run: |
           test "$TAG" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
           test "$(git cat-file -t "refs/tags/$TAG")" = tag
-          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD origin/main
       - name: Install Linux prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -59,10 +71,11 @@ jobs:
           cp src-tauri/target/release/bundle/appimage/*.AppImage "artifacts/Chatwoot-Desktop-$TAG-linux-x64.AppImage"
       - name: Windows x64
         if: runner.os == 'Windows'
+        run: pnpm tauri build --no-bundle -- --locked
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          pnpm tauri build --no-bundle -- --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $files = @('src-tauri/target/release/chatwoot-desktop.exe')
           $loader = 'src-tauri/target/release/WebView2Loader.dll'
           if (Test-Path $loader) { $files += $loader }
