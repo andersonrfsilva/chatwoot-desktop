@@ -13,7 +13,7 @@ on:
         description: Platform to rebuild
         required: true
         type: choice
-        options: [ubuntu-24.04, windows-2025, macos-15]
+        options: [ubuntu-24.04, windows-2025, macos-latest]
 
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ inputs.os && fromJSON(format('["{0}"]', inputs.os)) || fromJSON('["ubuntu-24.04","windows-2025","macos-15"]') }}
+        os: ${{ inputs.os && fromJSON(format('["{0}"]', inputs.os)) || fromJSON('["ubuntu-24.04","windows-2025","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
