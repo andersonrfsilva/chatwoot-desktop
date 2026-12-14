@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
                 aria-label="Citar" title="Citar" @click="emit('quote', message)"><Icon name="reply" /></button>
               <template v-if="own(message)">
                 <button v-if="message.hasText" type="button" :disabled="message.kind === 'note' ? !canEditNote : !canEditReply"
-                  aria-label="Editar como nova" title="Editar como nova · mantém a original e não copia anexos" @click="emit('edit', message)"><Icon name="edit" /></button>
+                  aria-label="Editar mensagem" title="Editar mensagem · apaga a original após o envio" @click="emit('edit', message)"><Icon name="edit" /></button>
                 <button type="button" :disabled="!canDelete" class="remove" aria-haspopup="dialog"
                   aria-label="Apagar" title="Apagar do Chatwoot" @click="emit('remove', message.id, $event.currentTarget as HTMLElement)"><Icon name="trash" /></button>
               </template>

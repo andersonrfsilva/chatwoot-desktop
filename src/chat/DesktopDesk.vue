@@ -135,8 +135,8 @@ const live = computed(() => ({
   expired: () => desk.sessionExpired('session'),
   feedback: desk.storageError.value || (selectedId.value === null ? '' : desk.changing.has(selectedId.value) ? 'Atualizando conversa…' : desk.feedback.get(selectedId.value)),
   atTail: desk.setAtTail, reconcile: desk.reconcile, dismiss: desk.dismiss,
-  send: (id: number, text: string, note: boolean, replyTo?: number, uploadId?: string) =>
-    selectedId.value === id && desk.send(text, note, replyTo, uploadId),
+  send: (id: number, text: string, note: boolean, replyTo?: number, uploadId?: string, replaces?: number) =>
+    selectedId.value === id && desk.send(text, note, replyTo, uploadId, replaces),
 }))
 </script>
 

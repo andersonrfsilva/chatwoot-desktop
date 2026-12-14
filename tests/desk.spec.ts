@@ -319,7 +319,7 @@ test('edição de nome cancela, mantém o texto em erro e aplica só a confirma�
   expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Ana Lima', 'Contato A 42', 'Ana Lima'])
 })
 
-test('editar como nova preserva o original, o rascunho e a privacidade das notas', async () => {
+test('editar preserva a original até enviar e separa os rascunhos de notas e respostas', async () => {
   const mine: Msg = { ...initial, id: 21, kind: 'outgoing', senderId: session.userId, hasText: true, text: 'Original' }
   respond = (cmd, args) => cmd === 'conversation_messages' && args.after === null
     ? [initial, mine, { ...mine, id: 22, kind: 'note', text: 'Interna' }, { ...mine, id: 23, senderId: 99 }]
@@ -327,7 +327,7 @@ test('editar como nova preserva o original, o rascunho e a privacidade das notas
   await mount()
   queueRows()[0].click()
   await settle()
-  const edits = document.querySelectorAll<HTMLButtonElement>('[aria-label="Editar como nova"]')
+  const edits = document.querySelectorAll<HTMLButtonElement>('[aria-label="Editar mensagem"]')
   expect(edits).toHaveLength(2)
   expect(document.querySelectorAll('[aria-label="Apagar"]')).toHaveLength(2)
   edits[0].click()
@@ -345,10 +345,49 @@ test('editar como nova preserva o original, o rascunho e a privacidade das notas
   await settle()
   expect(draft().value).toBe('Correção')
   expect(pick('[data-message-id="21"] p:last-child, [data-message-id="21"] article p').textContent).toBe('Original')
+  button('Cancelar edição').click()
+  await settle()
+  expect(draft().value).toBe('')
+  button('Nota privada').click()
+  await settle()
+  expect(draft().value).toBe('Interna')
   expect(calls('send_message')).toHaveLength(0)
   expect(calls('delete_message')).toHaveLength(0)
 })
 
+test.each(['aceita', 'eco', 'recusa', 'falha ao apagar'] as const)('edição com %s: só apaga após confirmação, uma única vez', async scenario => {
+  const mine: Msg = { ...initial, id: 21, kind: 'outgoing', senderId: session.userId, hasText: true, text: 'Original' }
+  let finish!: (value: Msg) => void
+  const post = new Promise<Msg>(resolve => { finish = resolve })
+  respond = (cmd, args) => {
+    if (cmd === 'conversation_messages' && args.after === null) return [mine]
+    if (cmd === 'send_message') return post
+    if (cmd === 'delete_message') {
+      if (scenario === 'falha ao apagar') throw 'failed'
+      return null
+    }
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  button('Editar mensagem').click()
+  await settle()
+  type('Corrigida')
+  await settle()
+  button('Enviar').click()
+  await settle()
+  expect(calls('delete_message')).toHaveLength(0)
+  const sent = { ...mine, id: 22, text: 'Corrigida', echoId: calls('send_message')[0].echoId, status: scenario === 'recusa' ? 'failed' : 'sent' }
+  if (scenario === 'eco') cable({ kind: 'message', message: sent })
+  finish(sent)
+  await settle()
+  cable({ kind: 'message', message: sent })
+  await settle()
+  expect(calls('delete_message')).toEqual(scenario === 'recusa' ? [] : [{ generation: 1, conversationId: 41, messageId: 21 }])
+  expect(pick('[data-message-id="21"]').textContent).toContain(scenario === 'recusa' || scenario === 'falha ao apagar' ? 'Original' : 'Mensagem apagada')
+  if (scenario === 'falha ao apagar') expect(document.body.textContent).toContain('Exclusão da original não confirmada')
+  expect(calls('send_message')).toHaveLength(1)
+})
 test('apagar só envia após confirmação e preserva a mensagem se o servidor recusar', async () => {
   respond = (cmd, args) => {
     if (cmd === 'delete_message') throw new Error('failed')

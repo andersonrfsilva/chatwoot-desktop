@@ -3,7 +3,7 @@ import type { Session } from '../api'
 import { preferenceKey } from '../preferences'
 import type { DraftMode } from './model'
 
-type Draft = { mode: DraftMode; reply: string; note: string; quoteId?: number }
+type Draft = { mode: DraftMode; reply: string; note: string; quoteId?: number; editing: Partial<Record<DraftMode, number>> }
 class Resume {
   search = ''
   page = 0

@@ -5,7 +5,7 @@ import type { Msg } from './model'
 
 export type PendingMessage = {
   conversationId: number; echoId: string; text: string; private: boolean
-  attachment: boolean; replyTo?: number
+  attachment: boolean; replyTo?: number; replaces?: number
   state: 'sending' | 'accepted' | 'failed' | 'uncertain'; reconciled: boolean
 }
 
@@ -28,7 +28,7 @@ export function hasPendingSend(): boolean {
   }
 }
 
-export function useComposer(session: Session) {
+export function useComposer(session: Session, replace: (message: Msg, original: number) => void) {
   const pending = shallowRef<PendingMessage[]>([])
   const cursors = new Map<string, number | null>()
   const prefix = preferenceKey(session, 'pending-send.')
@@ -50,7 +50,7 @@ export function useComposer(session: Session) {
     storageError.value = unavailable
   }
 
-  function begin(conversationId: number, text: string, isPrivate: boolean, cursor: number | null, attachment: boolean, replyTo?: number) {
+  function begin(conversationId: number, text: string, isPrivate: boolean, cursor: number | null, attachment: boolean, replyTo?: number, replaces?: number) {
     const echoId = crypto.randomUUID()
     if (storageError.value) return
     try {
@@ -63,7 +63,7 @@ export function useComposer(session: Session) {
       storageError.value = unavailable
       return
     }
-    pending.value = [...pending.value, { conversationId, echoId, text, private: isPrivate, attachment, replyTo, state: 'sending', reconciled: false }]
+    pending.value = [...pending.value, { conversationId, echoId, text, private: isPrivate, attachment, replyTo, replaces, state: 'sending', reconciled: false }]
     cursors.set(echoId, cursor)
     return echoId
   }
@@ -86,10 +86,12 @@ export function useComposer(session: Session) {
     pending.value = pending.value.filter(item => item.echoId !== echoId)
   }
   function accept(message: Msg) {
-    if (message.echoId && pending.value.some(item => item.echoId === message.echoId && item.conversationId === message.conversationId &&
-        message.kind === (item.private ? 'note' : 'outgoing'))) {
-      remove(message.echoId)
-    }
+    if (!message.echoId) return
+    const item = pending.value.find(item => item.echoId === message.echoId && item.conversationId === message.conversationId &&
+      message.kind === (item.private ? 'note' : 'outgoing'))
+    if (!item) return
+    remove(item.echoId)
+    if (item.replaces && item.state !== 'failed') replace(message, item.replaces)
   }
   function redact(id?: number) {
     pending.value = pending.value.flatMap<PendingMessage>(item => {
@@ -98,7 +100,7 @@ export function useComposer(session: Session) {
         cursors.delete(item.echoId)
         return []
       }
-      return { ...item, text: '', attachment: false, replyTo: undefined, state: 'uncertain', reconciled: false }
+      return { ...item, text: '', attachment: false, replyTo: undefined, replaces: undefined, state: 'uncertain', reconciled: false }
     })
   }
   return { pending, cursors, storageError, begin, update, accept, remove, redact }

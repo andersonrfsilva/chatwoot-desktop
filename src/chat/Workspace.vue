@@ -37,7 +37,7 @@ const props = withDefaults(defineProps<{
     deleteMessage: (conversationId: number, messageId: number) => Promise<void>
     feedback?: string; blocked: ReadonlySet<number>; accessError: (id: number, reason: unknown) => void
     expired: () => void
-    send: (id: number, text: string, privateNote: boolean, replyTo?: number, uploadId?: string) => boolean
+    send: (id: number, text: string, privateNote: boolean, replyTo?: number, uploadId?: string, replaces?: number) => boolean
     reconcile: () => unknown; dismiss: (echoId: string) => void
   }
 }>(), { rows: () => [], inboxes: () => [], queueState: 'unavailable', threads: () => ({}), connection: 'unavailable', actions: () => ({}), assignees: () => [] })
@@ -156,12 +156,19 @@ const canDelete = computed(() => Boolean(props.live?.canSend && !actionBlock.val
 const canCopy = computed(() => !messageBlock.value && !composer.value?.hasMedia && !draft.value?.quoteId)
 const canEditReply = computed(() => canCopy.value && selected.value?.canReply && !draft.value?.reply)
 const canEditNote = computed(() => canCopy.value && !draft.value?.note)
-async function editAsNew(message: Message) {
+const editing = computed(() => draft.value?.editing[mode.value])
+function cancelEdit() {
+  if (!draft.value || !editing.value) return
+  delete draft.value.editing[mode.value]
+  draft.value[mode.value] = ''
+}
+async function editMessage(message: Message) {
   const note = message.kind === 'note'
   if (!selected.value || !(note ? canEditNote.value : canEditReply.value)) return
   const target = getDraft(selected.value.id)
   target.mode = note ? 'note' : 'reply'
   target[target.mode] = message.text
+  target.editing[target.mode] = message.id
   await nextTick()
   composer.value?.focus()
 }
@@ -172,6 +179,7 @@ function restoreAttempt(item: PendingMessage) {
   const draftMode = item.private ? 'note' : 'reply'
   if (target[draftMode]) return
   target[draftMode] = item.text
+  target.editing[draftMode] = item.replaces
   target.quoteId = item.private || !selected.value.canReply ? undefined : item.replyTo
   target.mode = draftMode
   props.live.dismiss(item.echoId)
@@ -220,7 +228,7 @@ function escape(event: KeyboardEvent) {
   }
 }
 function getDraft(id: number) {
-  if (!draftById.has(id)) draftById.set(id, { mode: 'reply', reply: '', note: '' })
+  if (!draftById.has(id)) draftById.set(id, { mode: 'reply', reply: '', note: '', editing: {} })
   return draftById.get(id)!
 }
 function changeMode(value: DraftMode) {
@@ -241,8 +249,11 @@ function send(id: number, currentMode: DraftMode, uploadId?: string, replyTo?: n
   if (!row || id !== row.id || currentMode !== mode.value || quote.value?.id !== replyTo || (!text && !uploadId) ||
     messageBlock.value || (currentMode === 'reply' && !row.canReply)) return false
   if (props.live) {
-    if (!props.live.send(id, text ?? '', currentMode === 'note', replyTo, uploadId)) return false
-    if (current) current[currentMode] = ''
+    if (!props.live.send(id, text ?? '', currentMode === 'note', replyTo, uploadId, editing.value)) return false
+    if (current) {
+      current[currentMode] = ''
+      delete current.editing[currentMode]
+    }
     cancelQuote()
     return true
   }
@@ -417,7 +428,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <p v-if="live?.feedback" class="sac-work-hint" role="status">{{ live.feedback }}</p>
         <Thread :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
           :positions="resume.positions" :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="getDraft(selected.id).quoteId = $event.id" @access-error="accessError"
-          :user-id="session.userId" :can-delete="canDelete" :can-edit-reply="canEditReply" :can-edit-note="canEditNote" @edit="editAsNew" @remove="askDelete"
+          :user-id="session.userId" :can-delete="canDelete" :can-edit-reply="canEditReply" :can-edit-note="canEditNote" @edit="editMessage" @remove="askDelete"
           :data="thread" :active="activeThread" :live="Boolean(live)" :has-older="live?.hasOlder" :older-loading="live?.olderLoading" :has-newer="live?.hasNewer" :load-older="live?.loadOlder" :return-to-tail="live?.returnToTail" @retry="emit('retryThread', selected.id)" @at-tail="live?.atTail($event)" />
         <div v-if="thread.state === 'ready'" class="sac-composer-area">
           <ul v-if="attempts.length" class="sac-attempts" aria-label="Envios desta conversa">
@@ -433,6 +444,10 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
               </template>
             </li>
           </ul>
+          <div v-if="editing" class="sac-work-hint">
+            <span role="status">Editando #{{ editing }}. Após o envio, o Chatwoot apagará a original e seus anexos.</span>
+            <button type="button" class="sac-button" @click="cancelEdit">Cancelar edição</button>
+          </div>
           <Composer ref="composer" :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
             :quote="quote" :missing-quote="missingQuote" :submit="send" @cancel-quote="cancelQuote" @access-error="accessError"
             :mode="mode" :text="draft?.[mode] ?? ''" :can-reply="selected.canReply" :blocked="messageBlock" :busy="busyById.has(selected.id) || pendingHere.some(item => item.state === 'sending')" :error="errorById.get(selected.id) ?? ''" @mode="changeMode" @draft="changeDraft" />

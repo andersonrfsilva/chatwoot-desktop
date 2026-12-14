@@ -31,7 +31,7 @@ export function useDesk(session: Session, revalidate: () => void) {
   const unreadNotifications = ref<number | null>(null)
   let notificationRequest = 0
   const threadReady = ref(false)
-  const composer = useComposer(session)
+  const composer = useComposer(session, replaceOriginal)
   const { pending } = composer
   const thread = useThread(composer.accept)
   const { messages, hasOlder, hasNewer, olderLoading, atTail } = thread
@@ -507,6 +507,26 @@ export function useDesk(session: Session, revalidate: () => void) {
     if (!live || connection.value !== 'online' || selectedId.value !== id || detail.value?.id !== id ||
       !msg || msg.deleted || msg.senderId !== session.userId || (msg.kind !== 'outgoing' && msg.kind !== 'note') ||
       deleting.has(key)) throw 'stale'
+    await removeOriginal(id, messageId)
+  }
+
+  async function replaceOriginal(message: Msg, original: number) {
+    const id = message.conversationId
+    if (!live || blocked.has(id) || thread.isDeleted(id, original) || deleting.has(`${id}:${original}`)) return
+    if (message.deleted || message.status === 'failed' || message.id === original ||
+        message.senderId !== undefined && message.senderId !== session.userId) {
+      feedback.set(id, 'Edição não confirmada. A mensagem original foi mantida.')
+      return
+    }
+    try {
+      await removeOriginal(id, original)
+    } catch {
+      if (live && !blocked.has(id)) feedback.set(id, 'Edição enviada. Exclusão da original não confirmada. Confira o histórico.')
+    }
+  }
+
+  async function removeOriginal(id: number, messageId: number) {
+    const key = `${id}:${messageId}`
     deleting.add(key)
     try {
       await deskApi.deleteMessage(generation, id, messageId)
@@ -519,12 +539,17 @@ export function useDesk(session: Session, revalidate: () => void) {
     }
   }
 
-  function send(text: string, isPrivate: boolean, replyTo?: number, uploadId?: string) {
+  function send(text: string, isPrivate: boolean, replyTo?: number, uploadId?: string, replaces?: number) {
     const id = selectedId.value
     const content = text.trim()
     if (!live || id === null || (!content && !uploadId) || !canSend.value || !isPrivate && !detail.value?.canReply) return false
     if (replyTo !== undefined && (isPrivate || !messages.value.some(item => item.id === replyTo && !item.deleted && (item.kind === 'incoming' || item.kind === 'outgoing')))) return false
-    const echoId = composer.begin(id, content, isPrivate, thread.cursor, Boolean(uploadId), replyTo)
+    if (replaces !== undefined && !messages.value.some(item => item.id === replaces && item.conversationId === id &&
+        item.senderId === session.userId && !item.deleted && item.kind === (isPrivate ? 'note' : 'outgoing'))) {
+      feedback.set(id, 'Original indisponível. Carregue a mensagem ou cancele a edição.')
+      return false
+    }
+    const echoId = composer.begin(id, content, isPrivate, thread.cursor, Boolean(uploadId), replyTo, replaces)
     if (!echoId) return false
     sending.add(id)
     void deskApi.send(generation, id, content, isPrivate, echoId, replyTo, uploadId).then(msg => {
