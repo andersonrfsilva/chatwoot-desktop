@@ -56,22 +56,31 @@ impl Sessions {
         work(&mut state.upload)
     }
 
-    pub(crate) async fn download(&self, generation: u64, url: reqwest::Url) -> Result<crate::media::Download> {
+    pub(crate) fn storage_client(&self) -> Result<reqwest::Client> {
+        match &self.http {
+            Http::Live(client) => Ok(client.clone()),
+            #[cfg(test)]
+            Http::Mock(_) => Err("failed"),
+        }
+    }
+
+    pub(crate) async fn download(&self, generation: u64, url: reqwest::Url,
+        target: &mut (impl tokio::io::AsyncWrite + Unpin), limit: usize) -> Result<&'static str> {
         let mut scope = self.scope.subscribe();
         {
             let (state, _) = self.lock().await.map_err(|_| "stale")?;
             check_resource(&state, generation, None)?;
         }
-        let bytes = scoped(&mut scope, &mut None, crate::media::fetch(&self.http, url)).await??;
+        let extension = scoped(&mut scope, &mut None, crate::media::fetch(&self.http, url, target, limit)).await??;
         check_canceled(&scope).map_err(|_| "stale")?;
-        Ok(bytes)
+        Ok(extension)
     }
 
     pub(crate) async fn save_download(&self, generation: u64, directory: std::path::PathBuf,
         id: u64, file: crate::media::Download) -> Result<String> {
         let (state, cancel) = self.lock().await.map_err(|_| "stale")?;
         check_resource(&state, generation, None)?;
-        // Keep account switches serialized with the write; logout can still revoke it.
+        // Serialize only publication with account switches; logout can still revoke it.
         let result = tauri::async_runtime::spawn_blocking(move ||
             file.save(&directory, id, || check_canceled(&cancel).is_err())).await.map_err(|_| "failed")?;
         drop(state);

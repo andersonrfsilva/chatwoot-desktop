@@ -145,7 +145,7 @@ impl Http {
             request = request.headers(auth.headers()?);
         }
         if let Some(form) = form {
-            request = request.multipart(form);
+            request = request.timeout(Duration::from_secs(300)).multipart(form);
         } else if let Some(body) = body {
             request = request.json(&body);
         }

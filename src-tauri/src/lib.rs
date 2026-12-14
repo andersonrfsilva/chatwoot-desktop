@@ -97,6 +97,8 @@ pub fn run() {
             media::upload_chunk,
             media::cancel_upload,
             media::download_attachment,
+            media::video::open_video,
+            media::video::close_video,
             media::save_attachment,
             assignment::assignment_options,
             assignment::change_conversation,

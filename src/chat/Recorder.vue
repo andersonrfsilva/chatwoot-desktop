@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import { maxBytes } from './mediaApi'
+import { maxUploadBytes, transferMiB } from './mediaApi'
 
 defineOptions({ name: 'ChatRecorder' })
 defineProps<{ disabled: boolean }>()
@@ -75,9 +75,9 @@ async function record() {
     let size = 0
     recorder.ondataavailable = ({ data }) => {
       size += data.size
-      if (size > maxBytes) {
+      if (size > maxUploadBytes) {
         cancel()
-        emit('error', 'O áudio excedeu 5 MiB. Grave um trecho menor.')
+        emit('error', `O áudio excedeu ${transferMiB} MiB. Grave um trecho menor.`)
       } else if (data.size) parts.push(data)
     }
     recorder.onerror = () => {

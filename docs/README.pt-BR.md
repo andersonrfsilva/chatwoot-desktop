@@ -4,18 +4,18 @@
 
 Cliente não oficial para agentes que usam o Chatwoot no Linux ou macOS, com suporte experimental ao Windows x64. Permite acompanhar a fila, responder a clientes e registrar notas privadas em uma interface própria, feita com Vue 3, Rust e Tauri 2.
 
-**RC8 para testes.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Use uma conta de teste. Nesta versão, uma falha temporária ao marcar uma conversa como lida não bloqueia respostas nem provoca tentativas repetidas em sequência.
+**RC9 para testes.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Use uma conta de teste. A RC9 traz zoom em imagens, reprodução de vídeo por trechos e transferência de anexos de até 40 MiB.
 
 ## Baixar e abrir
 
-Na [RC8 (v0.1.0-rc.8)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.8), abra **Assets**. Os pacotes aparecem após a compilação de cada plataforma, iniciada quando a versão é publicada. Se faltar algum, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
+Na [RC9 (v0.1.0-rc.9)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.9), abra **Assets**. Os pacotes aparecem após a compilação de cada plataforma, iniciada quando a versão é publicada. Se faltar algum, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
 
 | Sistema | Arquivo e instruções |
 | --- | --- |
-| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
-| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
-| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-v0.1.0-rc.8-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
-| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-v0.1.0-rc.8-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
+| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
+| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
+| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-v0.1.0-rc.9-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
+| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-v0.1.0-rc.9-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
 
 Os pacotes não têm assinatura de distribuição nem notarização da Apple. O sistema pode bloquear a abertura. Confira a origem do arquivo e siga a política de segurança da sua organização. Não há atualização automática por padrão. Consulte [todas as versões](https://github.com/andersonrfsilva/chatwoot-desktop/releases) para atualizar manualmente.
 
@@ -38,7 +38,9 @@ Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e
 
 - **Fila:** o filtro de não lidas considera apenas a página atual, não a caixa inteira.
 - **Mensagens:** use **Resposta** para falar com o cliente e **Nota privada** para escrever à equipe. Confira o modo antes de enviar.
-- **Anexos:** em **Anexar**, escolha um JPEG, PNG ou PDF. Também é possível gravar áudio. O limite é de 5 MiB por arquivo. O Active Storage precisa servir os arquivos na mesma origem do Chatwoot. O aplicativo recusa redirecionamentos para armazenamento externo.
+- **Anexos:** em **Anexar**, escolha um JPEG, PNG ou PDF. Também é possível gravar áudio. O envio e o download são feitos em blocos, até **40 MiB por arquivo**. O servidor ou canal pode impor um limite menor. As prévias de imagem e áudio aceitam até 5 MiB. O Active Storage precisa servir os arquivos na mesma origem do Chatwoot. O aplicativo recusa redirecionamentos para armazenamento externo.
+- **Vídeos:** se o armazenamento aceitar pedidos HTTP por trechos (Range), é possível assistir a MP4 e WebM acima do limite de download. Se o servidor ignorar Range, ainda é possível assistir a vídeos de até 5 MiB. No Linux, a reprodução de H.264 pode exigir o plugin libav do GStreamer.
+- **Prévias:** imagens JPEG e PNG e vídeos MP4 e WebM carregam automaticamente quando aparecem na conversa. Clique na prévia para ocupar a janela inteira. Use **+** e **−** para ajustar o zoom da imagem ou os controles do player para assistir ao vídeo. Pressione **Esc** para voltar à conversa. A reprodução depende dos codecs do sistema.
 - **Confirmação de envio incerta:** confira o histórico e a entrega antes de tentar novamente. O servidor pode ter recebido a mensagem, e o reenvio pode duplicá-la.
 
 ![Tema escuro com o filtro de não lidas ativo e uma nota privada em edição, visível apenas para a equipe](screenshots/nota-privada.webp)

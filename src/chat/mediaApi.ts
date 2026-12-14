@@ -1,25 +1,27 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export const maxBytes = 5 * 1024 * 1024
+export const transferMiB = 40
+export const maxUploadBytes = transferMiB * 1024 * 1024
+export const maxBufferedBytes = 5 * 1024 * 1024
 export const audioFormats = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'] as const
 export type Canned = { id: number; shortCode: string; content: string }
 export function cannedResponses(generation: number, search: string) {
   return invoke<Canned[]>('canned_responses', { generation, search })
 }
 
-function format(buffer: ArrayBuffer) {
+function format(buffer: ArrayBuffer, video = false) {
   const bytes = new Uint8Array(buffer)
   const starts = (...signature: number[]) => signature.every((byte, index) => bytes[index] === byte)
   if (starts(255, 216, 255)) return 'image/jpeg'
   if (starts(137, 80, 78, 71, 13, 10, 26, 10)) return 'image/png'
   if (starts(37, 80, 68, 70, 45)) return 'application/pdf'
-  if (starts(26, 69, 223, 163)) return audioFormats[0]
+  if (starts(26, 69, 223, 163)) return video ? 'video/webm' : audioFormats[0]
   if (starts(79, 103, 103, 83)) return audioFormats[1]
-  if (String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp') return audioFormats[2]
+  if (String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp') return video ? 'video/mp4' : audioFormats[2]
 }
 
 export async function checkFile(file: File, recorded: boolean) {
-  if (!file.size || file.size > maxBytes) return 'Selecione um arquivo não vazio de até 5 MiB.'
+  if (!file.size || file.size > maxUploadBytes) return `Selecione um arquivo não vazio de até ${transferMiB} MiB.`
   const header = await file.slice(0, recorded ? 65536 : 12).arrayBuffer()
   const mime = format(header)
   const type = file.type.replaceAll(' ', '')
@@ -36,10 +38,18 @@ export function saveAttachment(generation: number, conversationId: number, messa
   return invoke<string>('save_attachment', { generation, conversationId, messageId, attachmentId })
 }
 
-export async function download(generation: number, conversationId: number, messageId: number, attachmentId: number) {
+export function openVideo(generation: number, conversationId: number, messageId: number, attachmentId: number) {
+  return invoke<[number, string]>('open_video', { generation, conversationId, messageId, attachmentId })
+}
+
+export function closeVideo(rid: number) {
+  return invoke<void>('close_video', { rid })
+}
+
+export async function download(generation: number, conversationId: number, messageId: number, attachmentId: number, kind: string) {
   const data = await invoke<ArrayBuffer>('download_attachment', { generation, conversationId, messageId, attachmentId })
-  const mime = format(data)
-  if (!mime || data.byteLength > maxBytes) throw new Error('Formato ou tamanho incompatível.')
+  const mime = format(data, kind === 'video')
+  if (!mime?.startsWith(`${kind}/`) || data.byteLength > maxBufferedBytes) throw new Error('Formato ou tamanho incompatível.')
   return new Blob([data], { type: mime })
 }
 

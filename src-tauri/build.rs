@@ -10,6 +10,7 @@ fn main() {
                 "list_conversations", "list_inboxes", "conversation_detail", "contact_history",
                 "mark_seen", "conversation_messages", "send_message", "start_cable", "stop_cable",
                 "begin_upload", "upload_chunk", "cancel_upload", "download_attachment", "save_attachment",
+                "open_video", "close_video",
                 "assignment_options", "change_conversation", "canned_responses",
                 "checkpoint", "unread_notifications",
             ])),

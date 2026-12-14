@@ -32,6 +32,8 @@
     "allow-upload-chunk",
     "allow-cancel-upload",
     "allow-download-attachment",
+    "allow-open-video",
+    "allow-close-video",
     "allow-save-attachment",
     "allow-assignment-options",
     "allow-change-conversation",

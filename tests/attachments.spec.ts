@@ -3,7 +3,7 @@ import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import Composer from '../src/chat/Composer.vue'
 import Attachments from '../src/chat/Attachments.vue'
-import { checkFile, maxBytes } from '../src/chat/mediaApi'
+import { checkFile, maxBufferedBytes, maxUploadBytes } from '../src/chat/mediaApi'
 import type { DraftMode, Message } from '../src/chat/model'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -14,7 +14,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const quote: Message = { id: 13, day: '', time: '', kind: 'incoming', author: 'A', text: 'Original' }
-let app: App
+let app: App | undefined
 const pdf = (size = 9) => new File(['%PDF-', new Uint8Array(size - 5)], 'manual.pdf', { type: 'application/pdf' })
 const button = (name: string) => Array.from(document.querySelectorAll('button')).find(item => item.textContent?.trim() === name)!
 const send = () => document.querySelector<HTMLButtonElement>('[type=submit]')!.click()
@@ -41,8 +41,8 @@ afterEach(() => {
 })
 
 it('aceita o limite exato e rejeita excesso, arquivo vazio e conteúdo incompatível', async () => {
-  expect(await checkFile(pdf(maxBytes), false)).toBeUndefined()
-  expect(await checkFile(pdf(maxBytes + 1), false)).toContain('5 MiB')
+  expect(await checkFile(pdf(maxUploadBytes), false)).toBeUndefined()
+  expect(await checkFile(pdf(maxUploadBytes + 1), false)).toContain('40 MiB')
   expect(await checkFile(new File([], 'x.pdf'), false)).toBeTruthy()
   expect(await checkFile(new File(['%PDF-'], 'x.png', { type: 'image/png' }), false)).toContain('formato')
 })
@@ -228,18 +228,86 @@ it('resposta rápida exige revisão e citação segue apenas no envio explícito
   expect(props.submit).toHaveBeenCalledWith(11, 'reply', undefined, 13)
 })
 
-it('prévia remota só por gesto usa IDs autorizados e revoga o recurso ao fechar', async () => {
+it.each([
+  ['image', 'image/jpeg', [255, 216, 255]],
+  ['video', 'video/mp4', [0, 0, 0, 20, 102, 116, 121, 112]],
+  ['video', 'video/webm', [26, 69, 223, 163]],
+] as const)('abre a prévia automática de %s (%s) com zoom somente na imagem', async (kind, mime, bytes) => {
   const revokeObjectURL = vi.fn()
-  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:imagem', revokeObjectURL }))
-  ipc.mockResolvedValueOnce(new Uint8Array([255, 216, 255]).buffer)
-  app = createApp(Attachments, { generation: 7, conversationId: 11, messageId: 13, remote: { id: 2, name: 'imagem', kind: 'image' } })
+  const createObjectURL = vi.fn<(file: Blob) => string>().mockReturnValue('blob:preview')
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }))
+  if (kind === 'video') ipc.mockRejectedValueOnce('range')
+  ipc.mockResolvedValueOnce(new Uint8Array(bytes).buffer)
+  const remote = { id: 2, name: 'anexo', kind }
+  app = createApp(Attachments, { generation: 7, conversationId: 11, messageId: 13, remote })
   app.mount(document.body)
-  expect(ipc).not.toHaveBeenCalled()
-  button('Ver imagem').click()
-  await vi.waitFor(() => expect(document.querySelector('img')?.src).toBe('blob:imagem'))
+  const tag = kind === 'image' ? 'img' : 'video'
+  await vi.waitFor(() => expect(document.querySelector(`button ${tag}`)).toBeTruthy())
+  expect(createObjectURL.mock.calls[0]![0].type).toBe(mime)
   expect(ipc).toHaveBeenCalledWith('download_attachment', { generation: 7, conversationId: 11, messageId: 13, attachmentId: 2 })
-  button('Fechar prévia').click()
-  expect(revokeObjectURL).toHaveBeenCalledWith('blob:imagem')
+  const dialog = document.querySelector('dialog')!
+  Object.assign(dialog, { showModal() { dialog.open = true }, close() { dialog.open = false; dialog.dispatchEvent(new Event('close')) } })
+  document.querySelector<HTMLButtonElement>('button[aria-label^="Ampliar"]')!.click()
+  await nextTick()
+  expect(dialog.open).toBe(true)
+  expect(dialog.querySelector(tag)?.getAttribute('src')).toBe('blob:preview')
+  if (kind === 'image') {
+    button('+').click()
+    await nextTick()
+    expect(dialog.querySelector('img')?.style.width).toBe('150%')
+    button('−').click()
+    await nextTick()
+    expect(dialog.querySelector('img')?.style.width).toBe('100%')
+  } else {
+    expect(dialog.querySelector('video')?.controls).toBe(true)
+    expect(dialog.querySelector('output')).toBeNull()
+    expect(button('+')).toBeUndefined()
+  }
+  button('Fechar').click()
+  await nextTick()
+  expect(dialog.querySelector(tag)).toBeNull()
+  expect(document.querySelector(`button ${tag}`)).toBeTruthy()
+  expect(ipc).toHaveBeenCalledTimes(kind === 'video' ? 2 : 1)
+  expect(revokeObjectURL).not.toHaveBeenCalled()
+  app.unmount()
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  app = undefined
+})
+
+it('reproduz vídeo grande sem download integral e encerra o fluxo ao sair', async () => {
+  const url = 'http://127.0.0.1:34567/test'
+  ipc.mockResolvedValueOnce([8, url])
+  app = createApp(Attachments, { generation: 7, conversationId: 11, messageId: 13, remote: { id: 2, name: 'vídeo', kind: 'video', size: maxBufferedBytes + 1 } })
+  app.mount(document.body)
+  await vi.waitFor(() => expect(document.querySelector('video')?.src).toBe(`${url}?preview`))
+  expect(ipc).toHaveBeenCalledWith('open_video', { generation: 7, conversationId: 11, messageId: 13, attachmentId: 2 })
+  expect(button('Baixar')).toBeTruthy()
+  app.unmount()
+  app = undefined
+  expect(ipc).toHaveBeenLastCalledWith('close_video', { rid: 8 })
+  expect(ipc).toHaveBeenCalledTimes(2)
+})
+
+it.each(['audio', 'image'] as const)('oferece download de %s acima do limite de prévia, mas não acima de 40 MiB', async kind => {
+  const remote = reactive({ id: 2, name: 'mídia', kind, size: maxUploadBytes })
+  app = createApp(Attachments, { generation: 7, conversationId: 11, messageId: 13, remote })
+  app.mount(document.body)
+  await nextTick()
+  expect(button('Baixar')).toBeTruthy()
+  expect(button('Carregar áudio')).toBeUndefined()
+  expect(ipc).not.toHaveBeenCalled()
+  remote.size++
+  await nextTick()
+  expect(button('Baixar')).toBeUndefined()
+  expect(document.body.textContent).toContain('Download limitado a 40 MiB')
+})
+
+it('não baixa o vídeo grande inteiro quando o servidor ignora Range', async () => {
+  ipc.mockRejectedValueOnce('range')
+  app = createApp(Attachments, { generation: 7, conversationId: 11, messageId: 13, remote: { id: 2, name: 'vídeo', kind: 'video', size: maxBufferedBytes + 1 } })
+  app.mount(document.body)
+  await vi.waitFor(() => expect(document.body.textContent).toContain('sem suporte'))
+  expect(ipc).toHaveBeenCalledTimes(1)
 })
 
 it('aceita o MIME medido no WebKit e rejeita gravação vazia ou sem faixa de áudio', async () => {

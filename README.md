@@ -4,18 +4,18 @@
 
 An unofficial desktop client for Chatwoot agents on Linux and macOS, with experimental Windows x64 support. Track the queue, reply to customers and leave private notes in a dedicated interface built with Vue 3, Rust and Tauri 2.
 
-**RC8 is a test release.** The interface is in Brazilian Portuguese. The compatibility target is Chatwoot 4.20.3. Use a test account. RC8 fixes an issue where a temporary failure to mark a conversation as read could block replies and trigger repeated retries.
+**RC9 is a test release.** The interface is in Brazilian Portuguese. The compatibility target is Chatwoot 4.20.3. Use a test account. RC9 adds image zoom, video streaming and attachment transfers up to 40 MiB.
 
 ## Download and open
 
-Open **Assets** on the [RC8 release page (v0.1.0-rc.8)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.8). Builds start when the release is published. Each package appears once its build finishes. If yours is missing, check [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). The **Source code** archives do not contain the app.
+Open **Assets** on the [RC9 release page (v0.1.0-rc.9)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.9). Builds start when the release is published. Each package appears once its build finishes. If yours is missing, check [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). The **Source code** archives do not contain the app.
 
 | Platform | File and instructions |
 | --- | --- |
-| Linux x64 (portable) | In the file properties for `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.AppImage`, allow execution as a program, then open the file. |
-| Linux x64 (Debian/Ubuntu) | Open `Chatwoot-Desktop-v0.1.0-rc.8-linux-x64.deb` in your package installer, install it and launch **Chatwoot Desktop** from the applications menu. |
-| macOS (Intel and Apple silicon) | Extract `Chatwoot-Desktop-v0.1.0-rc.8-macos-universal.zip`, move the `.app` to **Applications** and open it in Finder. |
-| Windows x64 (experimental) | Install the Microsoft Edge WebView2 Runtime if needed. Extract all of `Chatwoot-Desktop-v0.1.0-rc.8-windows-x64.zip` and run `chatwoot-desktop.exe` from the extracted folder. Keep `WebView2Loader.dll` beside the executable if included. |
+| Linux x64 (portable) | In the file properties for `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.AppImage`, allow execution as a program, then open the file. |
+| Linux x64 (Debian/Ubuntu) | Open `Chatwoot-Desktop-v0.1.0-rc.9-linux-x64.deb` in your package installer, install it and launch **Chatwoot Desktop** from the applications menu. |
+| macOS (Intel and Apple silicon) | Extract `Chatwoot-Desktop-v0.1.0-rc.9-macos-universal.zip`, move the `.app` to **Applications** and open it in Finder. |
+| Windows x64 (experimental) | Install the Microsoft Edge WebView2 Runtime if needed. Extract all of `Chatwoot-Desktop-v0.1.0-rc.9-windows-x64.zip` and run `chatwoot-desktop.exe` from the extracted folder. Keep `WebView2Loader.dll` beside the executable if included. |
 
 The packages are not signed for distribution or notarized by Apple. Your operating system may block them. Verify the download source and follow your organization's security policy. Automatic updates are off by default. Check [all releases](https://github.com/andersonrfsilva/chatwoot-desktop/releases) for manual updates.
 
@@ -38,7 +38,9 @@ To change servers, resolve pending sends, select **Sair da conta** (sign out), t
 
 - **Queue:** the unread filter applies only to the current page, not the entire inbox.
 - **Messages:** choose **Resposta** to reply to the customer or **Nota privada** to write to your team. Check the mode before sending.
-- **Attachments:** use **Anexar** to select a JPEG, PNG or PDF. You can also record audio. The limit is 5 MiB per file. Active Storage must serve files from the Chatwoot origin. The app rejects redirects to external storage.
+- **Attachments:** use **Anexar** to select a JPEG, PNG or PDF. You can also record audio. Uploads and downloads stream in chunks up to **40 MiB per file**. Your server or channel may impose a lower limit. Image and audio previews are limited to 5 MiB. Active Storage must serve files from the Chatwoot origin. The app rejects redirects to external storage.
+- **Video streaming:** MP4 and WebM playback can exceed the download limit when storage honors HTTP byte ranges. If the server ignores ranges, the app can still load videos up to 5 MiB. On Linux, H.264 playback may require the GStreamer libav plugin.
+- **Media previews:** JPEG and PNG images and MP4 and WebM videos load automatically as you scroll them into view. Click a preview to fill the app window. Use **+** and **−** to zoom images or the player controls for video. Press **Esc** to return to the conversation. Video playback depends on system codecs.
 - **Unconfirmed sends:** check history and delivery status before retrying. If the server received the message, resending it can create a duplicate.
 
 ![Dark theme with the unread filter active and a team-only private note in progress](docs/screenshots/nota-privada.webp)
