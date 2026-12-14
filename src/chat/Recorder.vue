@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import { audioFormats, maxBytes } from './mediaApi'
+import { maxBytes } from './mediaApi'
 
 defineOptions({ name: 'ChatRecorder' })
 defineProps<{ disabled: boolean }>()
@@ -37,7 +37,9 @@ async function record() {
   emit('error', '')
   let stream: MediaStream | undefined
   try {
-    const mimeType = typeof MediaRecorder !== 'undefined' && ['audio/webm; codecs=opus', ...audioFormats].find(type => MediaRecorder.isTypeSupported(type))
+    // WebKitGTK anuncia Ogg/Opus, mas pode produzir MP4/Opus em vez de Ogg.
+    const mimeType = typeof MediaRecorder !== 'undefined' &&
+      ['audio/mp4', 'audio/webm; codecs=opus', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'].find(type => MediaRecorder.isTypeSupported(type))
     if (!mimeType || !navigator.mediaDevices?.getUserMedia) {
       cancel()
       emit('error', 'Gravação em formato compatível indisponível neste sistema.')
@@ -66,7 +68,7 @@ async function record() {
     recorder.onstop = () => {
       cancel()
       const reported = (parts[0]?.type || recorder.mimeType).toLowerCase().replaceAll(' ', '')
-      const type = reported === 'audio/mp4;codecs=mp4a.40.2' ? 'audio/mp4' : reported
+      const type = /^audio\/mp4;codecs=mp4a(?:\.40\.2)?$/.test(reported) ? 'audio/mp4' : reported
       const extension = type.startsWith('audio/webm') ? 'webm' : type.startsWith('audio/ogg') ? 'ogg' : 'm4a'
       emit('clip', new File(parts, `gravacao.${extension}`, { type }))
     }

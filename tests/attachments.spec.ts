@@ -107,6 +107,34 @@ it('troca de modo durante upload não publica anexo privado', async () => {
   expect(document.body.textContent).not.toContain('manual.pdf')
 })
 
+it('prefere AAC a WebM e prepara o MP4 do WebKitGTK para revisão antes de enviar', async () => {
+  const stream = { getTracks: () => [] }
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => stream } })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:audio', revokeObjectURL: vi.fn() }))
+  vi.stubGlobal('MediaRecorder', class {
+    static isTypeSupported() { return true }
+    state = 'recording'
+    stream = stream
+    ondataavailable!: (event: { data: Blob }) => void
+    onstop!: () => void
+    constructor(_: MediaStream, options: MediaRecorderOptions) {
+      expect(options.mimeType).toBe('audio/mp4')
+    }
+    start() { this.ondataavailable({ data: new Blob(['0000ftypisommp4amdat'], { type: 'audio/mp4; codecs=mp4a' }) }) }
+    stop() { this.state = 'inactive'; this.onstop() }
+  })
+  mount()
+  button('Gravar áudio').click()
+  await vi.waitFor(() => expect(button('Parar e revisar')).toBeTruthy())
+  button('Parar e revisar').click()
+  await vi.waitFor(() => expect(document.body.textContent).toContain('gravacao.m4a'))
+  expect(document.querySelector('audio')?.src).toBe('blob:audio')
+  expect(ipc).not.toHaveBeenCalled()
+  ipc.mockResolvedValueOnce('aac')
+  send()
+  await vi.waitFor(() => expect(ipc).toHaveBeenCalledWith('begin_upload', expect.objectContaining({ mime: 'audio/mp4' })))
+})
+
 it('pede microfone só por gesto, informa negação e libera captura tardia após cancelar', async () => {
   const getUserMedia = vi.fn().mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
