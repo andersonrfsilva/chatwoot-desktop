@@ -104,14 +104,24 @@ onBeforeUnmount(() => {
           <p v-if="message.day !== data.messages[index - 1]?.day" class="sac-day"><span>{{ message.day }}</span></p>
           <p v-if="message.kind === 'activity'" class="sac-activity"><Icon name="clock" />{{ message.text }} <span>· {{ message.time }}</span></p>
           <article v-else class="sac-message" :data-kind="message.kind">
-            <header><strong>{{ message.author }}</strong><span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span><span>{{ message.time }}</span></header>
+            <header>
+              <strong>{{ message.author }}</strong>
+              <span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span>
+              <span class="time">{{ message.time }}
+                <span v-if="message.status === 'delivered' || message.status === 'read'" role="img"
+                  :aria-label="message.status === 'read' ? 'Lida' : 'Entregue'" :title="message.status === 'read' ? 'Lida' : 'Entregue'">
+                  <Icon :name="message.status === 'read' ? 'read' : 'check'" />
+                </span>
+              </span>
+            </header>
             <small v-if="message.replyTo">Em resposta à mensagem #{{ message.replyTo }}</small>
             <p>{{ message.text }}</p>
             <template v-if="generation !== undefined">
               <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
             </template>
-            <small v-if="message.status">{{ ({ sent: 'Aceita pelo servidor', delivered: 'Entregue', read: 'Lida', failed: 'Falha no canal' } as Record<string, string>)[message.status] ?? 'Aceita pelo servidor' }}</small>
-            <button v-if="live && message.kind !== 'note'" :disabled="!canQuote" class="quote" type="button" @click="emit('quote', message)">Citar</button>
+            <small v-if="message.status === 'failed'" class="sac-action-error">Falha no canal</small>
+            <button v-if="live && message.kind !== 'note'" :disabled="!canQuote" class="quote" type="button"
+              aria-label="Citar" title="Citar" @click="emit('quote', message)"><Icon name="reply" /></button>
           </article>
         </li>
       </ol>
@@ -122,7 +132,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.quote { color: inherit; font-size: .75rem; min-height: 1.75rem; background: transparent; text-decoration: underline; border: none; }
-/* Não redimensionar todo o histórico enquanto a conversa sincroniza. */
+.time { display: inline-flex; align-items: center; gap: .25rem; }
+.time .sac-icon { display: block; width: 1rem; height: 1rem; }
+.sac-message { position: relative; max-width: min(88%, 100% - 2.75rem); }
+.quote {
+  position: absolute; inset-inline-start: 100%; top: 0; width: 2.75rem; height: 2.75rem;
+  display: grid; place-items: center; border: 0; background: transparent; color: var(--sac-muted);
+}
+[data-kind="outgoing"] .quote { inset-inline-start: auto; inset-inline-end: 100%; }
+.quote:hover, .quote:focus-visible { color: var(--sac-fg); }
+@media (hover: hover) {
+  .sac-message:not(:hover):not(:focus-within) .quote { opacity: 0; }
+}
 .quote:disabled { visibility: hidden; }
 </style>

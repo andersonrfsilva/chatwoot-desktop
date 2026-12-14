@@ -10,6 +10,8 @@ const paths = {
   swap: 'M4 8h16l-4-4M20 16H4l4 4',
   panel: 'M3 5h18v14H3zM15 5v14',
   arrow: 'M20 12H4m6-6-6 6 6 6',
+  reply: 'M10 5 3 11l7 6v-4c5 0 8 1 11 6-1-8-4-10-11-10Z',
+  read: 'm2 12 4 4L16 6m-6 8 2 2L22 6',
   down: 'M12 4v16m-6-6 6 6 6-6',
   send: 'm3 4 18 8-18 8 4-8zm4 8h14',
   lock: 'M6 10h12v11H6zm2 0V7a4 4 0 0 1 8 0v3m-4 4v3',
