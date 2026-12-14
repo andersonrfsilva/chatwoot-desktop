@@ -5,18 +5,24 @@ import Icon from './Icon.vue'
 import { initials, type Choice, type Conversation, type LoadState, type QueueQuery } from './model'
 const props = defineProps<{
   unreadKey: string
+  resume?: { queueTop: number }
   rows: readonly Conversation[]; inboxes: readonly Choice[]; query: QueueQuery; state: LoadState; selected: number | null
   page?: { number: number; previous: boolean; next: boolean; loading: boolean }; inboxError?: boolean
 }>()
-const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; page: [direction: -1 | 1] }>()
+const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; page: [direction: -1 | 1]; queueTop: [number] }>()
 const list = useTemplateRef('list')
 const unread = computed(() => props.rows.reduce((total, row) => total + row.unread, 0))
 const unreadOnly = ref(readPreference(props.unreadKey) === 'true')
 const visibleRows = computed(() => unreadOnly.value ? props.rows.filter(row => row.unread > 0) : props.rows)
 watch(unreadOnly, value => savePreference(props.unreadKey, String(value)))
-watch([() => props.page?.number, unreadOnly], () => {
-  if (list.value) list.value.scrollTop = 0
+watch([() => props.state, () => props.page?.number, unreadOnly], ([state], [previous]) => {
+  if (!list.value || state !== 'ready') return
+  list.value.scrollTop = previous === 'ready' ? 0 : props.resume?.queueTop ?? 0
+  if (previous === 'ready') emit('queueTop', 0)
 }, { flush: 'post' })
+function rememberScroll() {
+  if (props.state === 'ready' && list.value) emit('queueTop', list.value.scrollTop)
+}
 const filters = [{ id: 'mine', name: 'Minhas' }, { id: 'all', name: 'Todas' }, { id: 'pending', name: 'Pendentes' }] as const
 function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ...value }) }
 </script>
@@ -42,7 +48,7 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
       <label class="sac-inbox"><Icon name="inbox" /><span class="sac-sr">Filtrar por caixa</span><select :value="query.inboxId ?? ''" :disabled="state === 'unavailable' || Boolean(page && query.search.trim())" @change="change({ inboxId: Number(($event.target as HTMLSelectElement).value) || null })"><option value="">Todas as caixas</option><option v-for="inbox in inboxes" :key="inbox.id" :value="inbox.id">{{ inbox.name }}</option></select></label>
       <p v-if="inboxError" class="sac-action-error" role="status">Não foi possível carregar as caixas. <button type="button" class="sac-button" @click="emit('retry')">Tentar novamente</button></p>
     </header>
-    <div ref="list" class="sac-list" :aria-busy="state === 'loading' || page?.loading">
+    <div ref="list" class="sac-list" :aria-busy="state === 'loading' || page?.loading" @scroll="rememberScroll">
       <ul v-if="state === 'ready' && visibleRows.length" class="sac-rows">
         <li v-for="row in visibleRows" :key="row.id"><button class="sac-row" type="button" :aria-current="selected === row.id ? 'true' : undefined" @click="emit('select', row.id, $event.currentTarget as HTMLButtonElement)">
           <span class="sac-avatar" :data-tone="row.id % 4" aria-hidden="true">{{ initials(row.name) }}</span>

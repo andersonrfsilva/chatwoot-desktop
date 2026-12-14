@@ -6,12 +6,30 @@ import type { Message, ThreadData } from './model'
 defineOptions({ name: 'ChatThread' })
 const props = defineProps<{
   generation?: number; conversationId: number; canQuote?: boolean
+  positions?: Map<number, { id: number; offset: number }>
   data: ThreadData; active: boolean; live?: boolean; hasOlder?: boolean; olderLoading?: boolean; hasNewer?: boolean
   loadOlder?: () => Promise<unknown>; returnToTail?: () => Promise<unknown>
 }>()
 const emit = defineEmits<{ retry: []; atTail: [boolean]; quote: [Message]; accessError: [number, unknown] }>()
 const viewport = useTemplateRef('viewport')
 const unseen = ref(0)
+let resume = props.positions?.get(props.conversationId)
+function savePosition() {
+  const box = viewport.value
+  const { positions, conversationId } = props
+  if (!positions || resume || !box?.clientHeight || props.data.state !== 'ready') return
+  if (!props.hasNewer && pinned(props.live ? 2 : 32)) {
+    positions.delete(conversationId)
+    return
+  }
+  const top = box.getBoundingClientRect().top
+  for (const item of box.querySelectorAll<HTMLElement>('[data-message-id]')) {
+    const rect = item.getBoundingClientRect()
+    if (rect.bottom <= top) continue
+    positions.set(conversationId, { id: Number(item.dataset.messageId), offset: rect.top - top })
+    break
+  }
+}
 function pinned(tolerance = 32) {
   const box = viewport.value
   return !box || box.scrollHeight - box.scrollTop - box.clientHeight <= tolerance
@@ -20,7 +38,7 @@ function readable() {
   return props.active && !document.hidden && document.hasFocus() && Boolean(viewport.value?.getClientRects().length)
 }
 function reportTail() {
-  if (props.live) emit('atTail', props.data.state === 'ready' && !props.hasNewer && !props.olderLoading && !paging && !unseen.value && readable() && pinned(2))
+  if (props.live) emit('atTail', !resume && props.data.state === 'ready' && !props.hasNewer && !props.olderLoading && !paging && !unseen.value && readable() && pinned(2))
 }
 function scroll() {
   if (pinned(props.live ? 2 : 32) && (!props.live || readable())) unseen.value = 0
@@ -69,6 +87,18 @@ watch([() => props.data.state, () => props.data.messages.at(-1)?.id], async ([st
     unseen.value += boundary >= 0 ? props.data.messages.length - boundary - 1 : 1
   }
   await nextTick()
+  const box = viewport.value
+  if (!box || props.data.state !== 'ready') return
+  if (resume && tail !== undefined) {
+    const anchor = box.querySelector<HTMLElement>(`[data-message-id="${resume.id}"]`)
+    const { offset } = resume
+    resume = undefined
+    if (anchor) {
+      box.scrollTop += anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - offset
+      reportTail()
+      return
+    }
+  }
   if (follow) bottom()
   else reportTail()
 }, { immediate: true })
@@ -86,6 +116,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  savePosition()
   if (!props.live) return
   emit('atTail', false)
   window.removeEventListener('focus', scroll)

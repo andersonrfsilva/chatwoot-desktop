@@ -317,19 +317,42 @@ test('timeout trava novo POST, eco tardio confirma uma nota e preserva o rascunh
   expect(calls('send_message')).toHaveLength(1)
 })
 
-test('App troca geração e descarta eventos e rascunho da conta anterior', async () => {
-  respond = (command) => command === 'switch_account' ? { kind: 'signedIn', session: { ...session, generation: 2, accountId: 22 } } : undefined
-  await mount(true)
-  queueRows()[0].click()
-  await settle()
-  type('Somente conta A')
-  const oldReceive = channels.get(1)!.onmessage
+async function switchTo(accountId: number, generation: number) {
   const chooser = pick<HTMLSelectElement>('[aria-label="Trocar conta"]')
-  chooser.value = '22'
+  chooser.value = String(accountId)
   chooser.dispatchEvent(new Event('change', { bubbles: true }))
   await settle()
-  cable({ kind: 'online' }, 2)
+  cable({ kind: 'online' }, generation)
   await settle()
+}
+
+test('A/B/A isola eventos, busca, página, notas, respostas e citação sem gravar texto em disco', async () => {
+  respond = (command, args) => {
+    if (command === 'switch_account') return { kind: 'signedIn', session: { ...session, generation: args.generation + 1, accountId: args.generation === 1 ? 22 : 11 } }
+    if (command === 'list_conversations' && args.generation !== 2) return args.page === 1 ? [row(42)] : [row(41)]
+  }
+  await mount(true)
+  const search = () => pick<HTMLInputElement>('.sac-search input')
+  search().value = 'busca restrita'
+  search().dispatchEvent(new Event('input'))
+  await settle()
+  button('Próxima').click()
+  await settle()
+  queueRows()[0].click()
+  await settle()
+  button('Nota privada').click()
+  await settle()
+  type('Nota interna A')
+  await settle()
+  button('Resposta').click()
+  await settle()
+  button('Citar').click()
+  type('Somente conta A')
+  await settle()
+  const oldReceive = channels.get(1)!.onmessage
+  await switchTo(22, 2)
+  expect(search().value).toBe('')
+  expect(draft()).toBeNull()
   expect(calls('stop_cable').map(args => args.generation)).toEqual([1])
   expect(queueRows()[0].textContent).toContain('Contato B 41')
   queueRows()[0].click()
@@ -338,6 +361,76 @@ test('App troca geração e descarta eventos e rascunho da conta anterior', asyn
   await settle()
   expect(draft().value).toBe('')
   expect(document.querySelector('[data-message-id="900"]')).toBeNull()
+  expect(document.querySelector('.sac-compose')?.textContent).not.toContain('Citando')
+  type('Somente conta B')
+  await settle()
+  await switchTo(11, 3)
+  expect(search().value).toBe('busca restrita')
+  expect(pick('.sac-pagination').textContent).toContain('Página 2')
+  expect(draft().value).toBe('Somente conta A')
+  expect(pick('.sac-compose').textContent).toContain('Citando')
+  button('Nota privada').click()
+  await settle()
+  expect(draft().value).toBe('Nota interna A')
+  expect(JSON.stringify(localStorage)).not.toMatch(/Somente conta|Nota interna|busca restrita/)
+  expect(calls('send_message')).toEqual([])
+})
+
+test.each(['recuperar', 'remover'])('citação fora da janela após A/B/A: %s antes de enviar', async action => {
+  respond = (command, args) => {
+    if (command === 'switch_account') return { kind: 'signedIn', session: { ...session, generation: args.generation + 1, accountId: args.generation === 1 ? 22 : 11 } }
+    if (command === 'conversation_messages' && args.generation === 3) {
+      if (args.before) return action === 'recuperar' ? [initial] : []
+      return args.after ? [] : [{ ...initial, id: initial.id + 1, text: 'Mais recente' }]
+    }
+    if (command === 'send_message') return { ...initial, id: 42, kind: 'outgoing', text: args.text }
+  }
+  await mount(true)
+  queueRows()[0].click()
+  await settle()
+  button('Citar').click()
+  type('Com referência')
+  await settle()
+  await switchTo(22, 2)
+  await switchTo(11, 3)
+  expect(button('Enviar').disabled).toBe(true)
+  draft().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  expect(calls('send_message')).toEqual([])
+  button('Carregar mensagens anteriores').click()
+  await settle()
+  if (action === 'remover') {
+    expect(button('Enviar').disabled).toBe(true)
+    button('Remover citação').click()
+    await settle()
+  } else expect(pick('.sac-compose').textContent).toContain('Citando')
+  button('Enviar').click()
+  await settle()
+  expect(calls('send_message')).toMatchObject([{ text: 'Com referência', replyTo: action === 'recuperar' ? initial.id : undefined }])
+})
+
+test('sair e entrar como o mesmo agente descarta a conversa e o rascunho', async () => {
+  respond = command => command === 'logout' ? { kind: 'signedOut' } : command === 'login'
+    ? { kind: 'signedIn', session: { ...session, generation: 2 } } : undefined
+  await mount(true)
+  queueRows()[0].click()
+  await settle()
+  type('Não restaurar')
+  await settle()
+  button('Sair da conta').click()
+  await settle()
+  for (const [id, value] of [['login-email', 'teste@example.test'], ['login-password', 'senha-de-teste']]) {
+    const input = pick<HTMLInputElement>(`#${id}`)
+    input.value = value
+    input.dispatchEvent(new Event('input'))
+  }
+  pick('#login-password').closest('form')!.requestSubmit()
+  await settle()
+  cable({ kind: 'online' }, 2)
+  await settle()
+  expect(draft()).toBeNull()
+  queueRows()[0].click()
+  await settle()
+  expect(draft().value).toBe('')
 })
 
 test('rejeição definitiva recupera apenas o rascunho privado na conversa certa', async () => {

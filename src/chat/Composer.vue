@@ -8,7 +8,7 @@ import type { DraftMode, Message } from './model'
 defineOptions({ name: 'ChatComposer' })
 const props = defineProps<{
   mode: DraftMode; text: string; canReply: boolean; blocked: string; busy: boolean; error: string
-  generation?: number; conversationId: number; quote?: Message
+  generation?: number; conversationId: number; quote?: Message; missingQuote?: boolean
   submit: (conversationId: number, mode: DraftMode, uploadId?: string, replyTo?: number) => boolean
 }>()
 const emit = defineEmits<{ mode: [DraftMode]; draft: [string]; cancelQuote: []; accessError: [number, unknown] }>()
@@ -142,8 +142,9 @@ function keydown(event: KeyboardEvent) {
         <button type="button" :aria-pressed="mode === 'note'" @click="emit('mode', 'note')"><Icon name="lock" /> Nota privada</button>
       </div>
       <label class="sac-sr" for="sac-draft">{{ mode === 'note' ? 'Texto da nota privada' : 'Texto da resposta' }}</label>
-      <div v-if="quote" class="tools">
-        <span>Citando {{ quote.author }}: {{ quote.text.slice(0, 100) || `#${quote.id}` }}</span>
+      <div v-if="quote || missingQuote" class="tools">
+        <span v-if="quote">Citando {{ quote.author }}: {{ quote.text.slice(0, 100) || `#${quote.id}` }}</span>
+        <span v-else role="status">Citação fora do histórico carregado</span>
         <button type="button" :disabled="!!sending" @click="emit('cancelQuote')">Remover citação</button>
       </div>
       <textarea id="sac-draft" ref="editor" v-model="input" rows="2" :readonly="busy || restricted || !!sending" :placeholder="mode === 'note' ? 'Escreva uma nota para a equipe…' : 'Escreva sua resposta…'" aria-describedby="sac-compose-help" @keydown="keydown" @compositionstart="composing = true" @compositionend="composing = false" @change="composing = false" />

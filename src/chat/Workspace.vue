@@ -13,6 +13,7 @@ import AssignmentForm from './AssignmentForm.vue'
 import type { AssignmentOptions, ConversationChange } from './model'
 import { initials, statusLabel, type Choice, type Connection, type Conversation, type DraftMode, type LoadState, type QueueQuery, type ThreadData, type WorkspaceActions } from './model'
 import type { PendingMessage } from './composer'
+import { useDraftGuard, useResume } from './resume'
 
 type Theme = 'light' | 'dark' | 'system'
 const props = withDefaults(defineProps<{
@@ -53,8 +54,15 @@ function toggleRail() {
 const dialog = useTemplateRef('dialog')
 const title = useTemplateRef('title')
 const detailButton = useTemplateRef('detailButton')
-const selectedId = ref(props.initialConversationId ?? null)
-const surface = ref<'queue' | 'thread'>(selectedId.value === null ? 'queue' : 'thread')
+const resume = useResume(props.session)
+const selectedId = ref(props.initialConversationId ?? resume.conversationId)
+const surface = ref<'queue' | 'thread'>(props.initialConversationId || resume.inThread ? 'thread' : 'queue')
+let restoring = Boolean(props.live && resume.conversationId)
+watch(() => props.queueState, state => {
+  if (!restoring || state !== 'ready' || !resume.conversationId) return
+  restoring = false
+  emit('selectConversation', resume.conversationId)
+}, { immediate: true })
 const narrowDetails = ref(false)
 const detailOverride = ref<boolean | null>(null)
 const detailKey = preferenceKey(props.session, 'detailsOpen')
@@ -75,14 +83,19 @@ const thread = computed(() => selected.value ? props.threads[selected.value.id] 
 const contactAllowed = computed(() => Boolean(selected.value) && thread.value.state !== 'forbidden')
 watch(() => detailsOpen.value && thread.value.state === 'ready' && props.live?.contactState === 'unavailable' && selected.value?.id,
   id => { if (id) props.live?.loadHistory() }, { immediate: true })
-const draftById = reactive(new Map<number, { mode: DraftMode; reply: string; note: string }>())
+const draftById = resume.drafts
+const hasDrafts = useDraftGuard(resume)
 const draft = computed(() => selected.value ? draftById.get(selected.value.id) : undefined)
 const mode = computed(() => draft.value?.mode ?? 'reply')
-const quoteId = ref<number>()
-const quote = computed(() => quoteId.value === undefined ? undefined : thread.value.messages.find(item =>
-  item.id === quoteId.value && (item.kind === 'incoming' || item.kind === 'outgoing')))
-watch([() => selected.value?.id, () => selected.value?.canReply, () => thread.value.state], () => { quoteId.value = undefined })
-watch(mode, value => { if (value === 'note') quoteId.value = undefined })
+const quote = computed(() => {
+  const id = draft.value?.quoteId
+  if (id === undefined || !selected.value?.canReply || mode.value !== 'reply') return
+  return thread.value.messages.find(item => item.id === id && (item.kind === 'incoming' || item.kind === 'outgoing'))
+})
+function cancelQuote() { if (draft.value) draft.value.quoteId = undefined }
+watch([() => thread.value.state, () => selected.value?.canReply], ([state, allowed]) => {
+  if (state === 'ready' && !allowed) cancelQuote()
+})
 function accessError(id: number, reason: unknown) { props.live?.accessError(id, reason) }
 const busyById = reactive(new Set<number>())
 const errorById = reactive(new Map<number, string>())
@@ -90,13 +103,9 @@ const pendingHere = computed(() => props.live?.pending.filter(item => item.conve
 const attempts = computed(() => pendingHere.value.filter(item => item.state !== 'sending'))
 const otherUncertain = computed(() => props.live?.pending.filter(item => item.state === 'uncertain' && item.conversationId !== selected.value?.id))
 const pendingLabel = { sending: 'Enviando…', accepted: 'Aceita pelo servidor', failed: 'O servidor recusou o envio', uncertain: 'Confirmação de envio incerta' }
-const composer = useTemplateRef('composer')
+const composer = useTemplateRef<InstanceType<typeof Composer>>('composer')
 const installing = ref(false)
-const hasWork = computed(() => {
-  if (composer.value?.hasMedia || quoteId.value !== undefined || props.live?.mutating || props.live?.pending.length) return true
-  for (const entry of draftById.values()) if (entry.reply || entry.note) return true
-  return false
-})
+const hasWork = computed(() => Boolean(composer.value?.hasMedia || props.live?.mutating || props.live?.pending.length || hasDrafts()))
 const activeThread = computed(() => !panelTakesOver.value && !dialogVisible.value && surface.value === 'thread' && (props.live?.visible ?? true))
 const heldAlert = ref<number>()
 function openAlert(id: number) {
@@ -117,8 +126,14 @@ const connectionLabel = { unavailable: 'Serviço indisponível', offline: 'Sem c
 const actionBlock = computed(() => props.connection !== 'online' ? {
   unavailable: 'Ações de atendimento indisponíveis nesta versão.', offline: 'Sem conexão. Os rascunhos ficam nesta sessão.', connecting: 'Aguarde a conexão com o atendimento.', online: '', rejected: 'O atendimento recusou a conexão em tempo real.',
 }[props.connection] : thread.value.state !== 'ready' ? 'Ações indisponíveis sem acesso ao histórico.' : '')
+const missingQuote = computed(() => mode.value === 'reply' && draft.value?.quoteId !== undefined && !quote.value)
 const messageBlock = computed(() => {
   if (actionBlock.value) return actionBlock.value
+  if (missingQuote.value) {
+    if (props.live?.hasOlder) return 'Carregue as mensagens anteriores para recuperar a citação ou remova a referência.'
+    if (props.live?.hasNewer) return 'Volte às mensagens recentes para recuperar a citação ou remova a referência.'
+    return 'Mensagem citada indisponível. Remova a citação para enviar.'
+  }
   if (!props.live) return props.actions.send ? '' : 'Envio indisponível. O serviço de mensagens não está ativo.'
   if (pendingHere.value.some(item => item.state === 'sending')) return 'Aguarde o envio.'
   if (pendingHere.value.some(item => item.state === 'uncertain')) {
@@ -134,14 +149,17 @@ function restoreAttempt(item: PendingMessage) {
   const draftMode = item.private ? 'note' : 'reply'
   if (target[draftMode]) return
   target[draftMode] = item.text
-  quoteId.value = item.private || !selected.value.canReply ? undefined : item.replyTo
+  target.quoteId = item.private || !selected.value.canReply ? undefined : item.replyTo
   target.mode = draftMode
   props.live.dismiss(item.echoId)
 }
 
 function updateQuery(value: QueueQuery) { query.value = value; emit('queue', value) }
-let queuePosition = 0
+let queuePosition = resume.queueTop
 async function openConversation(id: number) {
+  restoring = false
+  resume.conversationId = id
+  resume.inThread = true
   queuePosition = root.value?.querySelector('.sac-list')?.scrollTop ?? 0
   selectedId.value = id
   surface.value = 'thread'
@@ -151,6 +169,7 @@ async function openConversation(id: number) {
 }
 async function backToQueue() {
   const wasThread = surface.value === 'thread'
+  resume.inThread = false
   detailOverride.value = null
   surface.value = 'queue'
   await nextTick()
@@ -181,7 +200,10 @@ function getDraft(id: number) {
   if (!draftById.has(id)) draftById.set(id, { mode: 'reply', reply: '', note: '' })
   return draftById.get(id)!
 }
-function changeMode(value: DraftMode) { if (selected.value) getDraft(selected.value.id).mode = value }
+function changeMode(value: DraftMode) {
+  if (value === 'note') cancelQuote()
+  if (selected.value) getDraft(selected.value.id).mode = value
+}
 function changeDraft(value: string) { if (selected.value) getDraft(selected.value.id)[mode.value] = value }
 
 async function act(id: number, work: () => Promise<void>, failure: string) {
@@ -198,7 +220,7 @@ function send(id: number, currentMode: DraftMode, uploadId?: string, replyTo?: n
   if (props.live) {
     if (!props.live.send(id, text ?? '', currentMode === 'note', replyTo, uploadId)) return false
     if (current) current[currentMode] = ''
-    quoteId.value = undefined
+    cancelQuote()
     return true
   }
   if (!sendMessage || !current || !text || busyById.has(id)) return false
@@ -264,11 +286,11 @@ function change(intent: ConversationChange) {
 watch(() => props.session.generation, () => {
   draftById.clear()
   errorById.clear()
-  quoteId.value = undefined
+  resume.positions.clear()
   dialog.value?.close()
 })
 watch(() => [...draftById.keys()].filter(id => props.threads[id]?.state === 'forbidden' || props.live?.blocked.has(id)), ids => {
-  for (const id of ids) { draftById.delete(id); errorById.delete(id) }
+  for (const id of ids) { draftById.delete(id); errorById.delete(id); resume.positions.delete(id) }
 })
 watch([() => selected.value?.id, () => thread.value.state, () => props.queueState], async ([id, state, queue], [oldId]) => {
   if (props.live && id !== oldId) detailOverride.value = null
@@ -280,7 +302,19 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
     dialogTrigger = null
     dialog.value?.close()
   }
-  if (queue === 'forbidden') { draftById.clear(); selectedId.value = null }
+  if (queue === 'forbidden') {
+    draftById.clear()
+    resume.positions.clear()
+    resume.search = ''
+    resume.page = resume.queueTop = 0
+    selectedId.value = null
+  }
+  if (queue === 'forbidden' || state === 'forbidden') {
+    restoring = false
+    resume.conversationId = null
+    resume.inThread = false
+    if (id) resume.positions.delete(id)
+  }
   if (state === 'forbidden' || !id) detailOverride.value = null
   if (id === undefined && (!props.live || selectedId.value === null || queue === 'forbidden')) surface.value = 'queue'
   if (actionOpen || focusInWork || (id && !oldId && activeThread.value)) {
@@ -301,7 +335,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
       <div class="sac-account">
         <span>CONTA ATIVA</span>
         <strong>{{ activeAccount?.name }} <small>#{{ session.accountId }}</small></strong>
-        <select v-if="session.accounts.length > 1" :value="session.accountId" aria-label="Trocar conta" :title="`${activeAccount?.name ?? 'Conta ativa'} · #${session.accountId}`" @change="emit('switchAccount', Number(($event.target as HTMLSelectElement).value))">
+        <select v-if="session.accounts.length > 1" :value="session.accountId" :disabled="composer?.hasMedia || live?.mutating" aria-label="Trocar conta" :title="composer?.hasMedia ? 'Conclua ou remova a mídia antes de trocar de conta.' : `${activeAccount?.name ?? 'Conta ativa'} · #${session.accountId}`" @change="emit('switchAccount', Number(($event.target as HTMLSelectElement).value))">
           <option v-for="account in session.accounts" :key="account.id" :value="account.id">{{ account.name }} · #{{ account.id }}</option>
         </select>
       </div>
@@ -316,7 +350,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <div class="sac-agent"><span class="sac-avatar" aria-hidden="true">{{ initials(session.name) }}</span><span class="sac-agent-name"><strong :title="session.name">{{ session.name }}</strong><small>Agente</small></span><button class="sac-icon-button" type="button" title="Sair da conta" aria-label="Sair da conta" @click="emit('logout')"><Icon name="logout" /></button></div>
       </div>
     </aside>
-    <ConversationList :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @page="live?.pageBy($event)">
+    <ConversationList :resume="resume" @queue-top="resume.queueTop = $event" :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @page="live?.pageBy($event)">
       <button type="button" class="sac-icon-button sac-rail-toggle" aria-controls="sac-rail" :aria-expanded="railOpen" :aria-label="railLabel" :title="railLabel" @click="toggleRail"><Icon name="panel" /></button>
       <button v-for="item in otherUncertain" :key="item.echoId" type="button" class="sac-button" :disabled="queueState === 'forbidden' || live?.blocked.has(item.conversationId)" @click="openAlert(item.conversationId)">Conferir envio #{{ item.conversationId }}</button>
     </ConversationList>
@@ -348,7 +382,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <p v-if="live?.threadWarning" class="sac-work-hint" role="status">Sincronização incompleta. <button type="button" class="sac-button" @click="emit('retryThread', selected.id)">Retomar sincronização</button></p>
         <p v-if="live?.feedback" class="sac-work-hint" role="status">{{ live.feedback }}</p>
         <Thread :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
-          :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="quoteId = $event.id" @access-error="accessError"
+          :positions="resume.positions" :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="getDraft(selected.id).quoteId = $event.id" @access-error="accessError"
           :data="thread" :active="activeThread" :live="Boolean(live)" :has-older="live?.hasOlder" :older-loading="live?.olderLoading" :has-newer="live?.hasNewer" :load-older="live?.loadOlder" :return-to-tail="live?.returnToTail" @retry="emit('retryThread', selected.id)" @at-tail="live?.atTail($event)" />
         <div v-if="thread.state === 'ready'" class="sac-composer-area">
           <ul v-if="attempts.length" class="sac-attempts" aria-label="Envios desta conversa">
@@ -365,7 +399,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
             </li>
           </ul>
           <Composer ref="composer" :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
-            :quote="quote" :submit="send" @cancel-quote="quoteId = undefined" @access-error="accessError"
+            :quote="quote" :missing-quote="missingQuote" :submit="send" @cancel-quote="cancelQuote" @access-error="accessError"
             :mode="mode" :text="draft?.[mode] ?? ''" :can-reply="selected.canReply" :blocked="messageBlock" :busy="busyById.has(selected.id) || pendingHere.some(item => item.state === 'sending')" :error="errorById.get(selected.id) ?? ''" @mode="changeMode" @draft="changeDraft" />
         </div>
       </template>

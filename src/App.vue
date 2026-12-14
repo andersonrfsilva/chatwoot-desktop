@@ -5,6 +5,7 @@ import { auth, desktopApi, serverApi, type AuthResult, type Session } from './ap
 import ServerChoice from './auth/ServerChoice.vue'
 import { serverOrigin } from './auth/server'
 import { hasPendingSend } from './chat/composer'
+import { provideResume } from './chat/resume'
 import Diagnostics from './auth/Diagnostics.vue'
 import Login from './auth/Login.vue'
 import DesktopDesk from './chat/DesktopDesk.vue'
@@ -23,6 +24,7 @@ watchEffect(() => {
 const desktop = isTauri()
 const view = ref<View>(desktop ? 'restoring' : 'login')
 const session = shallowRef<Session>()
+const retainAccounts = provideResume()
 const diagnostics = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -56,6 +58,7 @@ async function run(operation: () => Promise<AuthResult>, fallback: string, onErr
   try {
     const result = await operation()
     if (current !== request) return
+    retainAccounts(result.kind === 'signedIn' ? result.session : undefined)
     switch (result.kind) {
       case 'signedOut':
         session.value = undefined
@@ -107,6 +110,7 @@ function restore() {
 
 function revalidate(generation: number) {
   if (view.value !== 'station' || session.value?.generation !== generation) return
+  retainAccounts()
   session.value = undefined
   void restore()
 }
@@ -178,6 +182,7 @@ function switchAccount(accountId: number) {
 
 function logout() {
   if (view.value === 'leaving') return
+  retainAccounts()
   session.value = undefined
   notice.value = ''
   remember = false

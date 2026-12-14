@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { effectScope, nextTick } from 'vue'
+import { createApp, effectScope, nextTick, reactive } from 'vue'
+import Thread from '../src/chat/Thread.vue'
 import { useDesk } from '../src/chat/queue'
 import type { CableEvent, Msg, Row } from '../src/chat/model'
 import fixture from './fixtures/messages.json'
@@ -34,6 +35,55 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const posts = () => native.invoke.mock.calls.filter(([cmd]) => cmd === 'send_message')
+
+test('retoma a mensagem visível uma vez e só acompanha novas mensagens após voltar ao fim', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const positions = new Map<number, { id: number; offset: number }>()
+  const onAtTail = vi.fn()
+  const message = (id: number) => ({ ...msg(id), day: 'Hoje', time: '10:00' })
+  const data = reactive({ state: 'ready' as const, messages: [message(1), message(2), message(3)] })
+  function open() {
+    const host = document.createElement('div')
+    const app = createApp(Thread, { conversationId: 41, positions, data, active: true, live: true, onAtTail })
+    app.mount(host)
+    const box = host.querySelector<HTMLElement>('.sac-thread')!
+    Object.defineProperties(box, { scrollHeight: { get: () => box.querySelectorAll('[data-message-id]').length * 100 }, clientHeight: { value: 100 } })
+    vi.spyOn(box, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList)
+    box.querySelectorAll<HTMLElement>('[data-message-id]').forEach((item, index) => {
+      vi.spyOn(item, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, index * 100 - box.scrollTop, 100, 100))
+    })
+    return { app, box }
+  }
+  const first = open()
+  await nextTick()
+  first.box.scrollTop = 115
+  first.app.unmount()
+  data.messages.unshift(message(0))
+  onAtTail.mockClear()
+  const { app, box } = open()
+  try {
+    await nextTick()
+    expect(box.scrollTop).toBe(215)
+    expect(onAtTail).not.toHaveBeenCalledWith(true)
+    box.scrollTop = 180
+    data.messages.push(message(4))
+    await nextTick()
+    await nextTick()
+    expect(box.scrollTop).toBe(180)
+    expect(onAtTail).not.toHaveBeenCalledWith(true)
+    box.scrollTop = 400
+    box.dispatchEvent(new Event('scroll'))
+    expect(onAtTail).toHaveBeenLastCalledWith(true)
+    data.messages.push(message(5))
+    await nextTick()
+    await nextTick()
+    expect(box.scrollTop).toBeGreaterThanOrEqual(500)
+  } finally {
+    app.unmount()
+  }
+  expect(positions.has(41)).toBe(false)
+})
 
 test('rejeição não habilita envio nem marca leitura; confirmação precede a convergência', async () => {
   const { desk, emit } = mount(cmd => cmd === 'conversation_messages' ? [msg(5)] : undefined)

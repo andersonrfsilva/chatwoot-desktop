@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Session } from '../api'
 import Workspace from './Workspace.vue'
 import { statusLabel, type Conversation, type LoadState, type Message, type QueueQuery, type Row, type ThreadData } from './model'
 import { useDesk } from './queue'
+import { useResume } from './resume'
 
 const props = defineProps<{ session: Session; visible: boolean; revalidate: (generation: number) => void }>()
 const generation = props.session.generation
 const desk = useDesk(props.session, () => props.revalidate(generation))
+const resume = useResume(props.session)
+desk.search.value = resume.search
+const restoring = ref(resume.page > 0)
 const { rows, inboxes, connection, loading, error, inboxError, selectedId, detail, messages, threadLoading, threadError, history, historyLoading, historyError } = desk
 const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' })
@@ -18,6 +22,7 @@ const offset = computed(() => offsets.value[page.value])
 const end = computed(() => offsets.value[page.value + 1] ?? offset.value + pageLimit)
 const summary = shallowRef<Row>()
 let queryRevision = 0
+onBeforeUnmount(() => { queryRevision++ })
 
 function project(row: Row, confirmed = false): Conversation {
   return {
@@ -40,6 +45,9 @@ function select(id: number) {
 
 function queue(query: QueueQuery) {
   queryRevision++
+  restoring.value = false
+  resume.search = query.search
+  resume.page = resume.queueTop = 0
   page.value = 0
   offsets.value = [0]
   desk.filter.value = query.filter
@@ -57,13 +65,33 @@ async function pageBy(direction: -1 | 1) {
   const next = Math.min(end.value, rows.value.length)
   const revision = queryRevision
   if (next >= rows.value.length && desk.hasMore.value) await desk.loadMore()
-  if (revision !== queryRevision || next >= rows.value.length) return
+  if (revision !== queryRevision || error.value || next >= rows.value.length) return
   offsets.value.push(next)
   page.value++
 }
+watch(page, value => {
+  if (!restoring.value) resume.page = value
+})
+let restoringPages = false
+watch(loading, async busy => {
+  if (busy || !restoring.value || restoringPages || error.value) return
+  restoringPages = true
+  const revision = queryRevision
+  // Limit automatic requests even if the server keeps returning more pages.
+  for (let remaining = 5; remaining && page.value < resume.page; remaining--) {
+    const before = page.value
+    await pageBy(1)
+    if (revision !== queryRevision || error.value || page.value === before) break
+  }
+  restoringPages = false
+  if (revision !== queryRevision || error.value) return
+  if (page.value !== resume.page) resume.queueTop = 0
+  resume.page = page.value
+  restoring.value = false
+})
 const loadState = (failure: 'forbidden' | 'failed' | null, busy: boolean): LoadState =>
   failure === 'forbidden' ? 'forbidden' : failure ? 'error' : busy ? 'loading' : 'ready'
-const queueState = computed(() => loadState(error.value, !rows.value.length && (loading.value || connection.value === 'connecting')))
+const queueState = computed(() => loadState(error.value, restoring.value || (!rows.value.length && (loading.value || connection.value === 'connecting'))))
 const threadState = computed(() => messages.value.length && detail.value && threadError.value !== 'forbidden'
   ? 'ready' : loadState(threadError.value, threadLoading.value || !detail.value))
 watch(() => threadError.value, failure => {
