@@ -84,7 +84,8 @@ test('exige raiz HTTPS e confirmação antes de reiniciar, sem restaurar ou pedi
   const user = mount(signedOut, { ...generic, origin: null })
   await vi.waitFor(() => expect(document.activeElement?.id).toBe('server-url'))
   const input = field('server-url')
-  for (const address of ['http://a.test', 'https://u:p@a.test', 'https://a.test/?', 'https://a.test#', 'https://a.test/..', 'https://a.test:0', 'https://a.test:65536']) {
+  for (const address of ['http://a.test', 'https://u:p@a.test', 'https://a.test/?', 'https://a.test#', 'https://a.test/..',
+    'https://a.test:0', 'https://a.test:65536', 'https://127.1', 'https://0x7f000001', 'https://a..test', 'https://-a.test']) {
     await user.clear(input)
     await user.type(input, address)
     await user.click(button('Verificar endereço'))

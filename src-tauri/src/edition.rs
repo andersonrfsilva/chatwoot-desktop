@@ -37,7 +37,18 @@ fn normalize(input: &str) -> Option<String> {
         return None;
     }
     let url = Url::parse(input).ok()?;
-    (url.has_host() && url.port() != Some(0)).then(|| url.origin().ascii_serialization())
+    let hostname = url.host_str()?;
+    if !hostname.starts_with('[') {
+        if hostname.parse::<std::net::Ipv4Addr>().is_ok() && host.split(':').next()? != hostname {
+            return None;
+        }
+        if hostname.len() > 253 || hostname.split('.').any(|label| label.is_empty() || label.len() > 63
+            || label.starts_with('-') || label.ends_with('-')
+            || !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+            return None;
+        }
+    }
+    (url.port() != Some(0)).then(|| url.origin().ascii_serialization())
 }
 
 fn configured(root: &Path, policy: Option<&str>) -> io::Result<Option<String>> {
@@ -107,7 +118,10 @@ mod tests {
     fn accepts_only_explicit_https_authority() {
         assert_eq!(normalize("https://Desk.invalid:443/").as_deref(), Some("https://desk.invalid"));
         assert_eq!(normalize("https://[::1]:8443").as_deref(), Some("https://[::1]:8443"));
+        assert_eq!(normalize("https://127.0.0.1:443").as_deref(), Some("https://127.0.0.1"));
+        assert!(normalize(&format!("https://{}.test", "a".repeat(64))).is_none());
         for input in ["http://a", "https:///b", "https://a/.", "https://a/?", "https://a#", "https://@a",
+            "https://127.1", "https://0x7f000001", "https://a..test", "https://-a.test", "https://a_.test",
             "https://a:0", "https://a/b", "https://name@a", "https://a\\b", "https://a\nb", "//a"] {
             assert!(normalize(input).is_none(), "{input:?}");
         }
