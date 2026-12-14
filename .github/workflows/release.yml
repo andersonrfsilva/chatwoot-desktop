@@ -86,7 +86,7 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           pnpm tauri build --target universal-apple-darwin --bundles app -- --locked
           app='src-tauri/target/universal-apple-darwin/release/bundle/macos/Chatwoot Desktop.app'
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/chatwoot-desktop"
+          lipo "$app/Contents/MacOS/chatwoot-desktop" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "$app" "artifacts/Chatwoot-Desktop-$TAG-macos-universal.zip"
       - name: Attach binaries to this release
         env:
