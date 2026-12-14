@@ -29,6 +29,7 @@
     "allow-mark-seen",
     "allow-conversation-messages",
     "allow-send-message",
+    "allow-delete-message",
     "allow-begin-upload",
     "allow-upload-chunk",
     "allow-cancel-upload",

@@ -55,7 +55,7 @@ function clear() {
   busy.value = undefined
 }
 onBeforeUnmount(clear)
-watch(() => [props.generation, props.conversationId, props.messageId, props.remote?.id, props.file], () => {
+watch([() => props.generation, () => props.conversationId, () => props.messageId, () => props.remote?.id, () => props.file], () => {
   clear()
   if (props.file && props.file.type !== 'application/pdf') {
     preview.value = URL.createObjectURL(props.file)

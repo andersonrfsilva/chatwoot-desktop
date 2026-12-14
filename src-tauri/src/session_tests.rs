@@ -423,5 +423,40 @@ fn cache_unavailable_does_not_block_or_replay_send() {
     });
 }
 
+#[test]
+fn delete_message_checks_history_and_never_replays_an_uncertain_delete() {
+    use crate::{http::Resource::{Messages, DeleteMessage}, messages::delete};
+    tauri::async_runtime::block_on(async {
+        let history = |sender: &str, user: u64, kind: u64, private: bool, deleted: bool| {
+            resource(Messages(41), 11, 200, json!({"payload":[{
+                "id":9,"conversation_id":41,"message_type":kind,"private":private,
+                "sender":{"type":sender,"id":user},"content_attributes":{"deleted":deleted}
+            }]}))
+        };
+        for invalid in [
+            history("user", 8, 1, false, false),
+            history("agent_bot", 7, 1, true, false),
+            history("contact", 7, 1, false, false),
+            history("user", 7, 3, false, false),
+            history("user", 7, 1, true, true),
+        ] {
+            let s = sessions([begin(accepted()), profile(11,T,None), invalid], Ok(None));
+            let generation = confirmed(login(&s, false).await, 11).generation;
+            assert_eq!(delete(&s, generation, 41, 9).await, Err("failed"));
+        }
+        for (private, response, expected) in [
+            (true, Ok(Reply::test(204, Value::Null, None)), Ok(())),
+            (false, Ok(Reply::test(200, Value::Null, None)), Ok(())),
+            (false, Err(NET), Err("uncertain")),
+        ] {
+            let s = sessions([begin(accepted()), profile(11,T,None), history("user", 7, 1, private, false),
+                step(Route::Account(11, DeleteMessage(41, 9)), Some(T), None, response)], Ok(None));
+            let generation = confirmed(login(&s, false).await, 11).generation;
+            assert_eq!(delete(&s, generation, 41, 9).await, expected);
+            assert!(matches!(&s.http, Http::Mock(steps) if steps.lock().unwrap().is_empty()));
+        }
+    });
+}
+
 #[path = "assignment_tests.rs"]
 mod assignment_tests;

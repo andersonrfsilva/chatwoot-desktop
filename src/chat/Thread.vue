@@ -6,11 +6,18 @@ import type { Message, ThreadData } from './model'
 defineOptions({ name: 'ChatThread' })
 const props = defineProps<{
   generation?: number; conversationId: number; canQuote?: boolean
+  userId?: number; canDelete?: boolean; canEditReply?: boolean; canEditNote?: boolean
   positions?: Map<number, { id: number; offset: number }>
   data: ThreadData; active: boolean; live?: boolean; hasOlder?: boolean; olderLoading?: boolean; hasNewer?: boolean
   loadOlder?: () => Promise<unknown>; returnToTail?: () => Promise<unknown>
 }>()
-const emit = defineEmits<{ retry: []; atTail: [boolean]; quote: [Message]; accessError: [number, unknown] }>()
+const emit = defineEmits<{
+  retry: []; atTail: [boolean]; quote: [Message]; accessError: [number, unknown]
+  edit: [Message]; remove: [number, HTMLElement]
+}>()
+function own(message: Message) {
+  return props.userId !== undefined && message.senderId === props.userId && (message.kind === 'outgoing' || message.kind === 'note')
+}
 const viewport = useTemplateRef('viewport')
 const unseen = ref(0)
 let resume = props.positions?.get(props.conversationId)
@@ -134,7 +141,7 @@ onBeforeUnmount(() => {
         <li v-for="(message, index) in data.messages" :key="message.id" class="sac-message-item" :data-message-id="message.id">
           <p v-if="message.day !== data.messages[index - 1]?.day" class="sac-day"><span>{{ message.day }}</span></p>
           <p v-if="message.kind === 'activity'" class="sac-activity"><Icon name="clock" />{{ message.text }} <span>· {{ message.time }}</span></p>
-          <article v-else class="sac-message" :data-kind="message.kind">
+          <article v-else class="sac-message" :class="{ 'own-actions': live && !message.deleted && own(message) }" :data-kind="message.kind">
             <header>
               <strong>{{ message.author }}</strong>
               <span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span>
@@ -151,8 +158,16 @@ onBeforeUnmount(() => {
               <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
             </template>
             <small v-if="message.status === 'failed'" class="sac-action-error">Falha no canal</small>
-            <button v-if="live && message.kind !== 'note'" :disabled="!canQuote" class="quote" type="button"
-              aria-label="Citar" title="Citar" @click="emit('quote', message)"><Icon name="reply" /></button>
+            <div v-if="live && !message.deleted && (message.kind !== 'note' || own(message))" class="message-actions" role="group" aria-label="Ações da mensagem">
+              <button v-if="message.kind !== 'note'" :disabled="!canQuote" type="button"
+                aria-label="Citar" title="Citar" @click="emit('quote', message)"><Icon name="reply" /></button>
+              <template v-if="own(message)">
+                <button v-if="message.hasText" type="button" :disabled="message.kind === 'note' ? !canEditNote : !canEditReply"
+                  aria-label="Editar como nova" title="Editar como nova · mantém a original e não copia anexos" @click="emit('edit', message)"><Icon name="edit" /></button>
+                <button type="button" :disabled="!canDelete" class="remove" aria-haspopup="dialog"
+                  aria-label="Apagar" title="Apagar do Chatwoot" @click="emit('remove', message.id, $event.currentTarget as HTMLElement)"><Icon name="trash" /></button>
+              </template>
+            </div>
           </article>
         </li>
       </ol>
@@ -166,14 +181,17 @@ onBeforeUnmount(() => {
 .time { display: inline-flex; align-items: center; gap: .25rem; }
 .time .sac-icon { display: block; width: 1rem; height: 1rem; }
 .sac-message { position: relative; max-width: min(88%, 100% - 2.75rem); }
-.quote {
-  position: absolute; inset-inline-start: 100%; top: 0; width: 2.75rem; height: 2.75rem;
-  display: grid; place-items: center; border: 0; background: transparent; color: var(--sac-muted);
+.own-actions { max-width: min(88%, 100% - 6.75rem); }
+.message-actions { position: absolute; display: flex; inset-inline-start: 100%; top: 0; padding-inline: .15rem; }
+[data-kind="outgoing"] .message-actions, [data-kind="note"] .message-actions { inset-inline-start: auto; inset-inline-end: 100%; }
+.message-actions button {
+  display: grid; place-items: center; width: 2.1rem; height: 2.25rem;
+  border: 0; border-radius: .45rem; background: transparent; color: var(--sac-muted);
 }
-[data-kind="outgoing"] .quote { inset-inline-start: auto; inset-inline-end: 100%; }
-.quote:hover, .quote:focus-visible { color: var(--sac-fg); }
+.message-actions button:is(:hover, :focus-visible):enabled { color: var(--sac-ink); background: var(--sac-surface); }
+.message-actions .remove:is(:hover, :focus-visible):enabled { color: var(--sac-error); }
 @media (hover: hover) {
-  .sac-message:not(:hover):not(:focus-within) .quote { opacity: 0; }
+  .sac-message:not(:hover):not(:focus-within) .message-actions { opacity: 0; pointer-events: none; }
 }
-.quote:disabled { visibility: hidden; }
+.message-actions button:disabled { display: none; }
 </style>

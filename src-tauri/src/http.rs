@@ -47,7 +47,7 @@ pub enum Route {
 pub enum Resource {
     Conversations, Search, Inboxes, Conversation(u64), Contact(u64), RenameContact(u64), History(u64),
     Notifications,
-    Messages(u64), Seen(u64), Send(u64),
+    Messages(u64), Seen(u64), Send(u64), DeleteMessage(u64, u64),
     Agents, Teams, Labels, CannedResponses,
     Assign(u64), SetLabels(u64), ToggleStatus(u64),
 }
@@ -63,6 +63,7 @@ impl Resource {
             Self::Contact(id) | Self::RenameContact(id) => format!("contacts/{id}"),
             Self::History(id) => format!("contacts/{id}/conversations"),
             Self::Messages(id) | Self::Send(id) => format!("conversations/{id}/messages"),
+            Self::DeleteMessage(id, message) => format!("conversations/{id}/messages/{message}"),
             Self::Seen(id) => format!("conversations/{id}/update_last_seen"),
             Self::Agents => "assignable_agents".into(),
             Self::Teams => "teams".into(),
@@ -135,6 +136,7 @@ impl Http {
                 let url = format!("{origin}/api/v1/accounts/{id}/{}", resource.path());
                 match resource {
                     Resource::RenameContact(_) => client.put(url),
+                    Resource::DeleteMessage(..) => client.delete(url),
                     Resource::Seen(_) | Resource::Send(_) | Resource::Assign(_)
                     | Resource::SetLabels(_) | Resource::ToggleStatus(_) => client.post(url),
                     _ => client.get(url),
@@ -157,7 +159,7 @@ impl Http {
         let status = response.status();
         let rotation = status.is_success().then(|| Credentials::from_headers(response.headers())).flatten();
         let mut body = Vec::new();
-        if !matches!(route, Route::Switch) && status.is_success() {
+        if !matches!(route, Route::Switch | Route::Account(_, Resource::DeleteMessage(..))) && status.is_success() {
             while let Some(chunk) = response.chunk().await.map_err(|_| UNAVAILABLE)? {
                 if body.len() + chunk.len() > 1024 * 1024 {
                     return Err(INVALID);
@@ -184,7 +186,7 @@ impl Reply {
         Self {
             status: StatusCode::from_u16(status).unwrap(),
             rotation: token.map(|token| Credentials([token.into(), "uid-test".into(), "client-test".into()])),
-            body: serde_json::to_vec(&body).unwrap(),
+            body: if status == 204 { Vec::new() } else { serde_json::to_vec(&body).unwrap() },
         }
     }
 }

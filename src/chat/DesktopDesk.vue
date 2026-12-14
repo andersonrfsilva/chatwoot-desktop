@@ -121,7 +121,8 @@ const threads = computed((): Partial<Record<number, ThreadData>> => {
 const live = computed(() => ({
   selected: selected.value, visible: props.visible, inboxError: Boolean(inboxError.value),
   unreadNotifications: desk.unreadNotifications.value,
-  mutating: Boolean(desk.changing.size || desk.sending.size),
+  mutating: Boolean(desk.changing.size || desk.sending.size || desk.deleting.size),
+  deleteMessage: desk.deleteMessage,
   query: { filter: desk.filter.value, inboxId: desk.inboxId.value, search: desk.search.value },
   threadWarning: threadError.value === 'failed' && threadState.value === 'ready',
   page: { number: page.value + 1, previous: page.value > 0, next: end.value < rows.value.length || desk.hasMore.value, loading: loading.value },

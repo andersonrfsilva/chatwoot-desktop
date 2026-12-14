@@ -40,6 +40,8 @@ pub struct Row {
     name: String,
     inbox_id: u64,
     preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_message_id: Option<u64>,
     created_at: u64,
     unread: u64,
     status: String,
@@ -56,17 +58,22 @@ pub struct Row {
 pub(crate) fn row(value: &Value, search: bool) -> Result<Row> {
     let meta = &value["meta"];
     let contact = if search && value["contact"].is_object() { &value["contact"] } else { &meta["sender"] };
-    let preview = if search {
-        string(&value["message"]["content"])
+    let last = &value["last_non_activity_message"];
+    let message = if search {
+        &value["message"]
+    } else if crate::messages::deleted(last) || string(&last["content"]).is_some() {
+        last
     } else {
-        string(&value["last_non_activity_message"]["content"])
-            .or_else(|| value["messages"].as_array().and_then(|items| items.last()).and_then(|msg| string(&msg["content"])))
+        value["messages"].as_array().and_then(|items| items.last()).unwrap_or(last)
     };
+    let preview = if crate::messages::deleted(message) { "Mensagem apagada" }
+        else { string(&message["content"]).unwrap_or_default() };
     Ok(Row {
         id: id(&value["id"])?,
         inbox_id: if search && value["inbox"].is_object() { id(&value["inbox"]["id"])? } else { id(&value["inbox_id"])? },
         name: string(&contact["name"]).unwrap_or("Contato").into(),
-        preview: preview.unwrap_or_default().into(),
+        preview: preview.into(),
+        preview_message_id: id(&message["id"]).ok(),
         created_at: value["last_activity_at"].as_u64().or_else(|| value["created_at"].as_u64()).unwrap_or_default(),
         status: string(&value["status"]).unwrap_or("unknown").into(),
         unread: value["unread_count"].as_u64().unwrap_or_default(),

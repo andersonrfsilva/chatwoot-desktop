@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isTauri } from '@tauri-apps/api/core'
-import { nextTick, onMounted, ref, shallowRef, watchEffect } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { auth, desktopApi, serverApi, type AuthResult, type Session } from './api'
 import ServerChoice from './auth/ServerChoice.vue'
 import { serverOrigin } from './auth/server'
@@ -9,7 +9,7 @@ import { provideResume } from './chat/resume'
 import Diagnostics from './auth/Diagnostics.vue'
 import Login from './auth/Login.vue'
 import DesktopDesk from './chat/DesktopDesk.vue'
-import { configureEdition, edition, readPreference, savePreference } from './preferences'
+import { configureEdition, edition, fontSize, readPreference, savePreference } from './preferences'
 
 type Theme = 'light' | 'dark' | 'system'
 type View = 'server' | 'unavailable' | 'restoring' | 'login' | 'app' | 'email' | 'setup' | 'station' | 'switching' | 'blocked' | 'leaving' | 'logoutFailed'
@@ -20,6 +20,22 @@ watchEffect(() => {
   document.documentElement.dataset.theme = theme.value
   if (themeKey.value) savePreference(themeKey.value, theme.value)
 })
+
+function fontShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return
+  const key = event.key
+  if (!['+', '=', '-', '0'].includes(key)) return
+  event.preventDefault()
+  fontSize.value = key === '0' ? 100 : Math.max(80, Math.min(150, fontSize.value + (key === '-' ? -5 : 5)))
+}
+
+const fontKey = ref('')
+watch(fontSize, value => {
+  document.documentElement.style.fontSize = `${value}%`
+  if (fontKey.value) savePreference(fontKey.value, String(value))
+}, { immediate: true })
+onMounted(() => window.addEventListener('keydown', fontShortcut))
+onUnmounted(() => window.removeEventListener('keydown', fontShortcut))
 
 const desktop = isTauri()
 const view = ref<View>(desktop ? 'restoring' : 'login')
@@ -135,6 +151,9 @@ async function bootstrap() {
     }
   }
   themeKey.value = edition.fixed ? 'sac.theme' : 'chatwoot.theme'
+  fontKey.value = edition.fixed ? 'sac.fontSize' : 'chatwoot.fontSize'
+  const size = Number(readPreference(fontKey.value))
+  fontSize.value = size >= 80 && size <= 150 && size % 5 === 0 ? size : 100
   const savedTheme = readPreference(themeKey.value)
   theme.value = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system'
   if (!desktop) view.value = 'login'

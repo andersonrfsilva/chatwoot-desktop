@@ -2,6 +2,7 @@ import { shallowRef, ref } from 'vue'
 import type { Msg } from './model'
 
 const WINDOW = 400
+export const deletedText = 'Mensagem apagada'
 const statusOrder: Record<string, number> = { sent: 0, failed: 1, delivered: 2, read: 3 }
 const order = (a: Msg, b: Msg) => a.createdAt - b.createdAt || a.id - b.id
 
@@ -26,15 +27,41 @@ export function useThread(accept: (msg: Msg) => void) {
   const atTail = ref(false)
   let revision = 0
   const liveChanges = new Map<number, number>()
+  // IDs survive window eviction and conversation switches, never a session change.
+  const deleted = new Map<number, Set<number>>()
+  function isDeleted(id: number, messageId: number) {
+    return deleted.get(id)?.has(messageId) === true
+  }
+  function rememberDeletion(id: number, messageId: number) {
+    let ids = deleted.get(id)
+    if (!ids) deleted.set(id, ids = new Set())
+    ids.add(messageId)
+  }
+  function tombstone(msg: Msg): Msg {
+    return { ...msg, deleted: true, text: deletedText, hasText: false, attachments: [], replyTo: undefined }
+  }
+  function markDeleted(id: number, messageId: number) {
+    rememberDeletion(id, messageId)
+    const index = messages.value.findIndex(msg => msg.conversationId === id && msg.id === messageId)
+    if (index < 0 || messages.value[index].deleted) return
+    const updated = messages.value.slice()
+    updated[index] = tombstone(updated[index])
+    messages.value = updated
+  }
   let restCursor: number | null = null
   let before: number | null = null
   function merge(batch: Msg[], direction: 'older' | 'newer' | 'latest', snapshot = revision, live = false) {
     const byId = new Map(messages.value.map(msg => [msg.id, msg]))
     for (const msg of batch) {
       accept(msg)
+      if (msg.deleted) rememberDeletion(msg.conversationId, msg.id)
       if (direction === 'newer' && hasNewer.value && !byId.has(msg.id)) continue
       const old = byId.get(msg.id)
       if (live) liveChanges.set(msg.id, ++revision)
+      if (isDeleted(msg.conversationId, msg.id)) {
+        if (!old?.deleted) byId.set(msg.id, tombstone(msg))
+        continue
+      }
       if (!old) {
         byId.set(msg.id, msg)
         continue
@@ -102,6 +129,7 @@ export function useThread(accept: (msg: Msg) => void) {
   }
   return {
     messages, hasOlder, hasNewer, olderLoading, atTail, merge, latest, older, clear, stable,
+    markDeleted, isDeleted,
     invalidate() { ++revision },
     get revision() { return revision },
     get cursor() { return restCursor },

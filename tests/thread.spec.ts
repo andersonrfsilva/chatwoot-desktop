@@ -36,6 +36,32 @@ function deferred<T>() {
 }
 const posts = () => native.invoke.mock.calls.filter(([cmd]) => cmd === 'send_message')
 
+test('só exclui mensagem própria online; falha preserva conteúdo e confirmação vence REST e cable antigos', async () => {
+  const own = msg(1, { senderId: 7, hasText: true, attachments: [{ id: 5, kind: 'file', name: 'Arquivo' }] })
+  const batch = [own, msg(2, { senderId: 8 }), msg(3), msg(4, { senderId: 7, kind: 'incoming' })]
+  let attempts = 0
+  const { desk, emit } = mount((cmd, args) => {
+    if (cmd === 'conversation_messages') return args.after === null ? batch : []
+    if (cmd === 'delete_message' && ++attempts === 1) throw 'failed'
+  })
+  emit()
+  await vi.waitFor(() => expect(desk.canSend.value).toBe(true))
+  for (const id of [2, 3, 4]) await expect(desk.deleteMessage(41, id)).rejects.toBe('stale')
+  await expect(desk.deleteMessage(41, 1)).rejects.toBe('failed')
+  expect(desk.messages.value[0]).toEqual(own)
+  await desk.deleteMessage(41, 1)
+  expect(desk.messages.value[0]).toMatchObject({ deleted: true, text: 'Mensagem apagada', attachments: [], hasText: false })
+  await expect(desk.deleteMessage(41, 1)).rejects.toBe('stale')
+  emit({ kind: 'message', message: own })
+  await desk.refresh()
+  expect(desk.messages.value[0]).toMatchObject({ deleted: true, text: 'Mensagem apagada', attachments: [] })
+  expect(desk.send('Resposta', false, 1)).toBe(false)
+  emit({ kind: 'message', message: msg(5, { senderId: 7 }) })
+  emit({ kind: 'offline' })
+  await expect(desk.deleteMessage(41, 5)).rejects.toBe('stale')
+  expect(attempts).toBe(2)
+})
+
 test('retoma a mensagem visível uma vez e só acompanha novas mensagens após voltar ao fim', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)

@@ -1,6 +1,6 @@
 [package]
 name = "chatwoot-desktop"
-version = "0.1.0-rc.10"
+version = "0.1.0-rc.11"
 description = "Chatwoot Desktop"
 edition = "2024"
 

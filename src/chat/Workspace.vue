@@ -1,8 +1,8 @@
 <script setup lang="ts">
 defineOptions({ name: 'ChatWorkspace' })
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import type { Session } from '../api'
-import { edition, preferenceKey, readPreference, savePreference } from '../preferences'
+import { edition, fontSize, preferenceKey, readPreference, savePreference } from '../preferences'
 import Settings from '../Settings.vue'
 import Icon from './Icon.vue'
 import ConversationList from './ConversationList.vue'
@@ -10,7 +10,7 @@ import Thread from './Thread.vue'
 import Composer from './Composer.vue'
 import ContactPanel from './ContactPanel.vue'
 import AssignmentForm from './AssignmentForm.vue'
-import type { AssignmentOptions, ConversationChange } from './model'
+import type { AssignmentOptions, ConversationChange, Message } from './model'
 import { initials, statusLabel, type Choice, type Connection, type Conversation, type DraftMode, type LoadState, type QueueQuery, type ThreadData, type WorkspaceActions } from './model'
 import type { PendingMessage } from './composer'
 import { useDraftGuard, useResume } from './resume'
@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<{
     contactId?: number; renameContact: (name: string) => Promise<void>; renaming: boolean
     options: (id: number) => Promise<AssignmentOptions | undefined>
     change: (id: number, intent: ConversationChange) => Promise<void>
+    deleteMessage: (conversationId: number, messageId: number) => Promise<void>
     feedback?: string; blocked: ReadonlySet<number>; accessError: (id: number, reason: unknown) => void
     expired: () => void
     send: (id: number, text: string, privateNote: boolean, replyTo?: number, uploadId?: string) => boolean
@@ -71,10 +72,17 @@ const wideDetails = ref(props.live ? readPreference(detailKey) === 'true' : true
 const detailsOpen = computed(() => detailOverride.value ?? (!narrowDetails.value && wideDetails.value))
 const dialogVisible = ref(false)
 const panelTakesOver = computed(() => narrowDetails.value && detailOverride.value === true && contactAllowed.value)
-const media = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 72rem)') : undefined
-function resize() { narrowDetails.value = media?.matches ?? false; detailOverride.value = null }
-onMounted(() => { resize(); media?.addEventListener('change', resize) })
-onUnmounted(() => media?.removeEventListener('change', resize))
+watch(fontSize, (size, _, cleanup) => {
+  const media = window.matchMedia?.(`(max-width: ${72 * size / 100}rem)`)
+  function resize() {
+    const narrow = media?.matches ?? false
+    if (narrow !== narrowDetails.value) detailOverride.value = null
+    narrowDetails.value = narrow
+  }
+  resize()
+  media?.addEventListener('change', resize)
+  cleanup(() => media?.removeEventListener('change', resize))
+}, { immediate: true })
 
 const query = ref<QueueQuery>({ search: '', filter: 'all', inboxId: null })
 const activeAccount = computed(() => props.session.accounts.find(account => account.id === props.session.accountId))
@@ -91,7 +99,7 @@ const mode = computed(() => draft.value?.mode ?? 'reply')
 const quote = computed(() => {
   const id = draft.value?.quoteId
   if (id === undefined || !selected.value?.canReply || mode.value !== 'reply') return
-  return thread.value.messages.find(item => item.id === id && (item.kind === 'incoming' || item.kind === 'outgoing'))
+  return thread.value.messages.find(item => item.id === id && !item.deleted && (item.kind === 'incoming' || item.kind === 'outgoing'))
 })
 function cancelQuote() { if (draft.value) draft.value.quoteId = undefined }
 watch([() => thread.value.state, () => selected.value?.canReply], ([state, allowed]) => {
@@ -143,6 +151,20 @@ const messageBlock = computed(() => {
   if (props.live.canSend) return ''
   return props.live.threadWarning ? 'Retome a sincronização antes de enviar.' : 'Aguarde a sincronização do histórico.'
 })
+
+const canDelete = computed(() => Boolean(props.live?.canSend && !actionBlock.value && !composer.value?.hasMedia && !props.live.mutating))
+const canCopy = computed(() => !messageBlock.value && !composer.value?.hasMedia && !draft.value?.quoteId)
+const canEditReply = computed(() => canCopy.value && selected.value?.canReply && !draft.value?.reply)
+const canEditNote = computed(() => canCopy.value && !draft.value?.note)
+async function editAsNew(message: Message) {
+  const note = message.kind === 'note'
+  if (!selected.value || !(note ? canEditNote.value : canEditReply.value)) return
+  const target = getDraft(selected.value.id)
+  target.mode = note ? 'note' : 'reply'
+  target[target.mode] = message.text
+  await nextTick()
+  composer.value?.focus()
+}
 
 function restoreAttempt(item: PendingMessage) {
   if (!props.live || selected.value?.id !== item.conversationId) return
@@ -229,7 +251,18 @@ function send(id: number, currentMode: DraftMode, uploadId?: string, replyTo?: n
   return true
 }
 
-const dialogKind = ref<'settings' | 'notices' | 'transfer' | 'resolve' | 'reopen' | 'manage'>('settings')
+const dialogKind = ref<'settings' | 'notices' | 'transfer' | 'resolve' | 'reopen' | 'manage' | 'delete'>('settings')
+const deleteId = ref<number>()
+function askDelete(messageId: number, trigger: HTMLElement) {
+  deleteId.value = messageId
+  void showDialog('delete', trigger)
+}
+function confirmDelete() {
+  const id = dialogId.value, messageId = deleteId.value, live = props.live
+  if (!live || !id || id !== selected.value?.id || !messageId || !canDelete.value || !dialog.value?.open) return
+  dialog.value.close()
+  void act(id, () => live.deleteMessage(id, messageId), 'Exclusão não confirmada. Confira o histórico antes de tentar novamente.')
+}
 const dialogId = ref<number>()
 const recipient = ref(0)
 const localTheme = ref<Theme>('system')
@@ -384,6 +417,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <p v-if="live?.feedback" class="sac-work-hint" role="status">{{ live.feedback }}</p>
         <Thread :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
           :positions="resume.positions" :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="getDraft(selected.id).quoteId = $event.id" @access-error="accessError"
+          :user-id="session.userId" :can-delete="canDelete" :can-edit-reply="canEditReply" :can-edit-note="canEditNote" @edit="editAsNew" @remove="askDelete"
           :data="thread" :active="activeThread" :live="Boolean(live)" :has-older="live?.hasOlder" :older-loading="live?.olderLoading" :has-newer="live?.hasNewer" :load-older="live?.loadOlder" :return-to-tail="live?.returnToTail" @retry="emit('retryThread', selected.id)" @at-tail="live?.atTail($event)" />
         <div v-if="thread.state === 'ready'" class="sac-composer-area">
           <ul v-if="attempts.length" class="sac-attempts" aria-label="Envios desta conversa">
@@ -410,10 +444,15 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
       :row="selected" :contact="thread.contact" :state="live?.contactState" :rename="live?.renameContact" :saving="live?.renaming"
       @retry="live?.loadHistory()" @close="toggleDetails(false)" />
     <dialog ref="dialog" class="sac-dialog" aria-labelledby="sac-dialog-title" @close="restoreDialogFocus" @cancel="installing && $event.preventDefault()">
-      <header><h2 id="sac-dialog-title">{{ { settings: 'Configurações', notices: 'Avisos', transfer: 'Transferir conversa', resolve: 'Resolver conversa', reopen: 'Reabrir conversa', manage: 'Gerenciar conversa' }[dialogKind] }}</h2><form method="dialog"><button type="submit" :disabled="installing" class="sac-icon-button" aria-label="Fechar"><Icon name="close" /></button></form></header>
+      <header><h2 id="sac-dialog-title">{{ { settings: 'Configurações', notices: 'Avisos', transfer: 'Transferir conversa', resolve: 'Resolver conversa', reopen: 'Reabrir conversa', manage: 'Gerenciar conversa', delete: 'Apagar mensagem?' }[dialogKind] }}</h2><form method="dialog"><button type="submit" :disabled="installing" class="sac-icon-button" aria-label="Fechar"><Icon name="close" /></button></form></header>
       <template v-if="dialogKind === 'settings'">
         <p class="sac-settings-account"><strong>Conta ativa:</strong> {{ activeAccount?.name }} · #{{ session.accountId }}</p>
         <label class="sac-theme">Aparência<select :disabled="installing" :value="theme ?? localTheme" @change="setTheme(($event.target as HTMLSelectElement).value as Theme)"><option value="system">Seguir o sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+        <div class="sac-theme">
+          <label for="font-size">Tamanho da fonte</label>
+          <input id="font-size" v-model.number="fontSize" type="range" min="80" max="150" step="5" :aria-valuetext="`${fontSize}%`" :disabled="installing">
+          <output for="font-size">{{ fontSize }}%</output>
+        </div>
         <button class="sac-button" type="button" :disabled="installing" @click="openDiagnostics">Diagnóstico do aplicativo</button>
       </template>
       <template v-else-if="dialogKind === 'notices'">
@@ -421,6 +460,11 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <p v-if="live" role="status">{{ live.unreadNotifications === null ? 'Contagem de avisos indisponível.' : `Avisos pessoais não lidos: ${live.unreadNotifications}` }}</p>
         <p v-else-if="!notices">O serviço de avisos não está disponível nesta versão.</p><p v-else-if="!notices.length">Nenhum aviso por enquanto.</p><ul v-else><li v-for="notice in notices" :key="notice.id">{{ notice.text }}</li></ul>
       </template>
+      <div v-else-if="dialogKind === 'delete'" class="sac-action-form">
+        <p>O texto e os anexos serão apagados do histórico do Chatwoot. Isso não garante a remoção no canal do destinatário.</p>
+        <button class="sac-button" type="button" @click="dialog?.close()">Cancelar</button>
+        <button class="sac-button" type="button" :disabled="!canDelete" @click="confirmDelete">Confirmar exclusão</button>
+      </div>
       <template v-else-if="dialogKind === 'manage'">
         <AssignmentForm v-if="dialogVisible && live && selected && dialogId === selected.id && contactAllowed" :row="selected" :disabled="!live.canSend" :load="live.options" @confirm="change" />
       </template>

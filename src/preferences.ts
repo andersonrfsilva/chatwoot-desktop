@@ -1,4 +1,7 @@
 import type { Edition, Session } from './api'
+import { ref } from 'vue'
+
+export const fontSize = ref(100)
 
 export let edition: Edition = { name: 'Chatwoot Desktop', origin: null, fixed: false }
 

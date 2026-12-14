@@ -98,6 +98,12 @@ impl Sessions {
         Ok(CableSession { account_id: profile.account_id, user_id: profile.id, pubsub_token, cancel })
     }
 
+    pub(crate) async fn user_id(&self, generation: u64) -> Result<u64> {
+        let (state, _) = self.lock().await.map_err(|_| "stale")?;
+        check_resource(&state, generation, None)?;
+        state.active.as_ref().and_then(|a| a.profile.as_ref()).map(|p| p.id).ok_or("stale")
+    }
+
     pub(crate) async fn resource(
         &self, generation: u64, resource: Resource, query: &[(&str, String)],
         body: Option<Value>, request_id: Option<u64>,
@@ -123,7 +129,7 @@ impl Sessions {
             let active = state.active.as_ref().ok_or("stale")?;
             (active.profile.as_ref().ok_or("stale")?.account_id, active.credentials.clone(), queue)
         };
-        let is_send = matches!(resource, Resource::Send(_) | Resource::Assign(_)
+        let is_send = matches!(resource, Resource::Send(_) | Resource::DeleteMessage(..) | Resource::Assign(_)
             | Resource::SetLabels(_) | Resource::ToggleStatus(_) | Resource::RenameContact(_));
         let response = scoped(&mut scope, &mut queue,
             self.http.request(Route::Account(account, resource), Some(&credentials), body, query, form)).await?;
@@ -179,6 +185,12 @@ impl Sessions {
             self.rotate(active, reply.rotation.take()).await;
         }
         check_canceled(&cancel).map_err(|_| "stale")?;
+        if matches!(resource, Resource::DeleteMessage(..)) {
+            return match reply.status {
+                StatusCode::OK | StatusCode::NO_CONTENT => Ok(Value::Null),
+                _ => Err("uncertain"),
+            };
+        }
         let failure = if is_send { "uncertain" } else { "failed" };
         let body = reply.decode().map_err(|_| failure)?;
         if !belongs_to_account(&body, resource, account) { return Err(failure); }

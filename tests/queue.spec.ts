@@ -25,6 +25,38 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+test('exclusão confirmada após trocar de conversa corrige só a prévia original, inclusive após releitura antiga', async () => {
+  const saving = deferred<void>()
+  const original = { ...row(41), preview: 'Texto', previewMessageId: 9 }
+  const other = { ...row(42), preview: 'Texto', previewMessageId: 10 }
+  native.invoke.mockImplementation(async (cmd, { conversationId }) => {
+    if (cmd === 'list_conversations') return [original, other]
+    if (cmd === 'conversation_detail') return conversationId === 41 ? original : other
+    if (cmd === 'conversation_messages' && conversationId === 41) {
+      return [{ id: 9, conversationId, createdAt: 1, text: 'Texto', author: 'Eu', kind: 'note', senderId: 7 }]
+    }
+    if (cmd === 'delete_message') return saving.promise
+    return []
+  })
+  const { desk, event } = mount()
+  event()
+  desk.select(41)
+  await vi.waitFor(() => expect(desk.messages.value[0]?.id).toBe(9))
+  const deletion = desk.deleteMessage(41, 9)
+  await expect(desk.deleteMessage(41, 9)).rejects.toBe('stale')
+  expect(desk.rows.value[0].preview).toBe('Texto')
+  desk.select(42)
+  saving.resolve()
+  await deletion
+  expect(desk.rows.value.map(item => item.preview)).toEqual(['Mensagem apagada', 'Texto'])
+  expect(desk.messages.value).toEqual([])
+  expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'delete_message'))
+    .toEqual([['delete_message', { generation: 1, conversationId: 41, messageId: 9 }]])
+  desk.select(41)
+  await vi.waitFor(() => expect(desk.messages.value[0]?.deleted).toBe(true))
+  expect(desk.detail.value?.preview).toBe('Mensagem apagada')
+})
+
 test('leituras iniciadas na reconexão não desfazem o nome confirmado depois', async () => {
   const old = deferred<Row>()
   const saving = deferred<string>()

@@ -48,6 +48,8 @@ export const deskApi = {
     invoke<string>('rename_contact', { generation, conversationId, contactId, name }),
   messages: (generation: number, conversationId: number, before: number | null, after: number | null) =>
     invoke<Msg[]>('conversation_messages', { generation, conversationId, before, after }),
+  deleteMessage: (generation: number, conversationId: number, messageId: number) =>
+    invoke<void>('delete_message', { generation, conversationId, messageId }),
   seen: (generation: number, conversationId: number) =>
     invoke<{ id: number; unread: number }>('mark_seen', { generation, conversationId }),
   options: (generation: number, conversationId: number) =>

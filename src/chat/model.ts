@@ -18,6 +18,7 @@ export type Message = {
   id: number; author: string; text: string; time: string; day: string
   kind: 'incoming' | 'outgoing' | 'note' | 'activity'
   status?: string
+  senderId?: number; deleted?: boolean; hasText?: boolean
   replyTo?: number; attachments?: Attachment[]
 }
 export type Contact = {
@@ -39,11 +40,13 @@ export function initials(name: string) {
 
 export type DeskFilter = QueueQuery['filter']
 export type Row = {
+  previewMessageId?: number
   id: number; name: string; inboxId: number; preview: string; createdAt: number; unread: number
   status: string; canReply: boolean; contactId?: number; team?: string; assignee?: string; labels: string[]
 }
 export type Msg = {
   id: number; conversationId: number; createdAt: number; author: string; text: string
+  senderId?: number; deleted?: boolean; hasText?: boolean
   replyTo?: number; attachments?: Attachment[]
   kind: Message['kind']; echoId?: string; status?: string
 }

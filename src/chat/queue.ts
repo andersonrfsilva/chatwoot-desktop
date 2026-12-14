@@ -4,7 +4,7 @@ import { deskApi, type Session } from '../api'
 import { preferenceKey, readPreference, savePreference } from '../preferences'
 import { useComposer } from './composer'
 import type { CableEvent, Choice, ContactHistory, ConversationChange, DeskFilter, Msg, Row } from './model'
-import { useThread, walkAfter } from './thread'
+import { deletedText, useThread, walkAfter } from './thread'
 
 type LoadError = 'forbidden' | 'failed'
 // Rust remembers the last queue request even after a WebView reload.
@@ -45,6 +45,7 @@ export function useDesk(session: Session, revalidate: () => void) {
   const seen = new Map<number, { version: number; unread: number }>()
   const renamed = new Map<number, { version: number; name: string }>()
   const sending = reactive(new Set<number>())
+  const deleting = reactive(new Set<string>())
   const blocked = reactive(new Set<number>())
   const changing = reactive(new Set<number>())
   const feedback = reactive(new Map<number, string>())
@@ -69,6 +70,7 @@ export function useDesk(session: Session, revalidate: () => void) {
   }
 
   function preserveConfirmed(row: Row, startedAt: number) {
+    if (row.previewMessageId && thread.isDeleted(row.id, row.previewMessageId)) row = { ...row, preview: deletedText }
     const newer = seen.get(row.id)
     const rename = row.contactId && renamed.get(row.contactId)
     if (rename && rename.version > startedAt) row = { ...row, name: rename.name }
@@ -485,11 +487,43 @@ export function useDesk(session: Session, revalidate: () => void) {
     }
   }
 
+  function confirmDeletion(id: number, messageId: number) {
+    thread.markDeleted(id, messageId)
+    const index = rows.value.findIndex(row => row.id === id && row.previewMessageId === messageId)
+    if (index >= 0) {
+      const updated = rows.value.slice()
+      updated[index] = { ...updated[index], preview: deletedText }
+      rows.value = updated
+    }
+    if (detail.value?.id === id && detail.value.previewMessageId === messageId) {
+      detail.value = { ...detail.value, preview: deletedText }
+    }
+    scheduleRefresh(id)
+  }
+
+  async function deleteMessage(id: number, messageId: number): Promise<void> {
+    const key = `${id}:${messageId}`
+    const msg = messages.value.find(item => item.conversationId === id && item.id === messageId)
+    if (!live || connection.value !== 'online' || selectedId.value !== id || detail.value?.id !== id ||
+      !msg || msg.deleted || msg.senderId !== session.userId || (msg.kind !== 'outgoing' && msg.kind !== 'note') ||
+      deleting.has(key)) throw 'stale'
+    deleting.add(key)
+    try {
+      await deskApi.deleteMessage(generation, id, messageId)
+      if (live) confirmDeletion(id, messageId)
+    } catch (reason) {
+      sessionExpired(reason)
+      throw reason
+    } finally {
+      deleting.delete(key)
+    }
+  }
+
   function send(text: string, isPrivate: boolean, replyTo?: number, uploadId?: string) {
     const id = selectedId.value
     const content = text.trim()
     if (!live || id === null || (!content && !uploadId) || !canSend.value || !isPrivate && !detail.value?.canReply) return false
-    if (replyTo !== undefined && (isPrivate || !messages.value.some(item => item.id === replyTo && (item.kind === 'incoming' || item.kind === 'outgoing')))) return false
+    if (replyTo !== undefined && (isPrivate || !messages.value.some(item => item.id === replyTo && !item.deleted && (item.kind === 'incoming' || item.kind === 'outgoing')))) return false
     const echoId = composer.begin(id, content, isPrivate, thread.cursor, Boolean(uploadId), replyTo)
     if (!echoId) return false
     sending.add(id)
@@ -611,7 +645,8 @@ export function useDesk(session: Session, revalidate: () => void) {
           thread.merge([msg], 'newer', thread.revision, true)
           noteIncoming([msg])
         }
-        refreshForMessage(msg)
+        if (msg.deleted) confirmDeletion(msg.conversationId, msg.id)
+        else refreshForMessage(msg)
       }
     }
   }
@@ -652,6 +687,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     renamed.clear()
     blocked.clear()
     sending.clear()
+    deleting.clear()
     reconciling.clear()
     refreshedMessages.clear()
     marking.clear()
@@ -694,7 +730,7 @@ export function useDesk(session: Session, revalidate: () => void) {
 
   return {
     rows, inboxes, filter, inboxId, search, selectedId, detail, history, messages, pending,
-    options, change, changing, sending, feedback, blocked, accessError, sessionExpired,
+    options, change, changing, sending, deleteMessage, deleting, feedback, blocked, accessError, sessionExpired,
     loading, hasMore, olderLoading, hasOlder, hasNewer, error, threadError, historyError, inboxError,
     connection, canSend, threadLoading, historyLoading, unreadNotifications, storageError: composer.storageError,
     select, loadOlder, returnToTail, loadHistory, renameContact, renaming, send, reconcile, dismiss, refresh,

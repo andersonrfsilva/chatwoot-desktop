@@ -8,6 +8,7 @@ const paths = {
   inbox: 'M3 13 6 5h12l3 8v6H3zm0 0h5l2 3h4l2-3h5',
   check: 'm5 12 4 4L19 6',
   edit: 'm15 5 4 4M4 20l4-1L21 6l-3-3L5 16z',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   swap: 'M4 8h16l-4-4M20 16H4l4 4',
   panel: 'M3 5h18v14H3zM15 5v14',
   arrow: 'M20 12H4m6-6-6 6 6 6',

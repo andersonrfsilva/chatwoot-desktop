@@ -23,7 +23,10 @@ const restricted = computed(() => props.mode === 'reply' && !props.canReply)
 const locked = computed(() => props.busy || Boolean(props.blocked) || restricted.value)
 const disabled = computed(() => locked.value || !!sending.value || checking.value || recording.value)
 const quote = computed(() => props.mode === 'reply' && props.canReply && props.quote?.kind !== 'note' ? props.quote : undefined)
-defineExpose({ hasMedia: computed(() => Boolean(file.value || checking.value || recording.value || sending.value)) })
+defineExpose({
+  hasMedia: computed(() => Boolean(file.value || checking.value || recording.value || sending.value)),
+  focus: () => editor.value?.focus({ preventScroll: true }),
+})
 const search = ref('')
 const results = shallowRef<Canned[]>()
 const searching = ref(false)

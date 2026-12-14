@@ -71,6 +71,42 @@ afterEach(() => {
   native.invoke.mockReset()
 })
 
+test('fonte muda na hora, respeita limites, persiste e volta ao padrão', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
+  respond = () => undefined
+  await mount(true)
+  const key = (key: string, mac = false) => window.dispatchEvent(new KeyboardEvent('keydown', {
+    key, metaKey: mac, ctrlKey: !mac, cancelable: true,
+  }))
+  const root = document.documentElement.style
+  expect(key('+')).toBe(false)
+  await settle()
+  expect(root.fontSize).toBe('105%')
+  expect(key('Enter')).toBe(true)
+  expect(key('Escape')).toBe(true)
+  const slider = pick<HTMLInputElement>('#font-size')
+  slider.value = '150'
+  slider.dispatchEvent(new Event('input', { bubbles: true }))
+  key('=', true)
+  await settle()
+  expect(root.fontSize).toBe('150%')
+  key('-', true)
+  await settle()
+  expect(slider.value).toBe('145')
+  app?.unmount()
+  root.fontSize = ''
+  expect(storage.get('chatwoot.fontSize')).toBe('145')
+  await mount(true)
+  expect(root.fontSize).toBe('145%')
+  for (let i = 0; i < 15; i++) key('-')
+  await settle()
+  expect(root.fontSize).toBe('80%')
+  key('0', true)
+  await settle()
+  expect(root.fontSize).toBe('100%')
+})
+
 test('não lidas filtra somente a página, persiste e pode ser desativado com zero mensagens', async () => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
@@ -281,6 +317,103 @@ test('edição de nome cancela, mantém o texto em erro e aplica só a confirma�
   expect(calls('rename_contact').at(-1)).toEqual({ generation: 1, conversationId: 41, contactId: 17, name: 'ana lima' })
   expect(pick('.sac-contact-card h3').textContent).toBe('Ana Lima')
   expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Ana Lima', 'Contato A 42', 'Ana Lima'])
+})
+
+test('editar como nova preserva o original, o rascunho e a privacidade das notas', async () => {
+  const mine: Msg = { ...initial, id: 21, kind: 'outgoing', senderId: session.userId, hasText: true, text: 'Original' }
+  respond = (cmd, args) => cmd === 'conversation_messages' && args.after === null
+    ? [initial, mine, { ...mine, id: 22, kind: 'note', text: 'Interna' }, { ...mine, id: 23, senderId: 99 }]
+    : undefined
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  const edits = document.querySelectorAll<HTMLButtonElement>('[aria-label="Editar como nova"]')
+  expect(edits).toHaveLength(2)
+  expect(document.querySelectorAll('[aria-label="Apagar"]')).toHaveLength(2)
+  edits[0].click()
+  await settle()
+  expect(document.activeElement).toBe(draft())
+  expect(draft().value).toBe('Original')
+  type('Correção')
+  await settle()
+  expect(edits[0].disabled).toBe(true)
+  edits[1].click()
+  await settle()
+  expect(draft().value).toBe('Interna')
+  expect(button('Nota privada').getAttribute('aria-pressed')).toBe('true')
+  button('Resposta').click()
+  await settle()
+  expect(draft().value).toBe('Correção')
+  expect(pick('[data-message-id="21"] p:last-child, [data-message-id="21"] article p').textContent).toBe('Original')
+  expect(calls('send_message')).toHaveLength(0)
+  expect(calls('delete_message')).toHaveLength(0)
+})
+
+test('apagar só envia após confirmação e preserva a mensagem se o servidor recusar', async () => {
+  respond = (cmd, args) => {
+    if (cmd === 'delete_message') throw new Error('failed')
+    if (cmd === 'conversation_messages' && args.after === null) return [
+      { ...initial, id: 21, senderId: session.userId, kind: 'outgoing', text: 'Original', hasText: true },
+    ]
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  const dialog = pick<HTMLDialogElement>('.sac-dialog')
+  Object.assign(dialog, { showModal() { dialog.open = true }, close() { dialog.open = false; dialog.dispatchEvent(new Event('close')) } })
+  button('Apagar').click()
+  await settle()
+  expect(dialog.open).toBe(true)
+  button('Cancelar').click()
+  await settle()
+  expect(calls('delete_message')).toHaveLength(0)
+  button('Apagar').click()
+  await settle()
+  button('Confirmar exclusão').click()
+  await settle()
+  expect(calls('delete_message')).toEqual([{ generation: 1, conversationId: 41, messageId: 21 }])
+  expect(pick('.sac-message').textContent).toContain('Original')
+  expect(pick('.sac-compose [role="alert"]').textContent).toContain('Exclusão não confirmada')
+})
+
+test('o envio e a atualização do histórico mantêm a mesma prévia sem baixar de novo', async () => {
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:foto'
+    static revokeObjectURL = revokeObjectURL
+  })
+  const sent: Msg = { ...initial, id: initial.id + 1, kind: 'outgoing', text: 'Resposta' }
+  let posted = false
+  respond = (cmd, args) => {
+    if (cmd === 'download_attachment') return new Uint8Array([255, 216, 255]).buffer
+    if (cmd === 'send_message') {
+      posted = true
+      return { ...sent, echoId: args.echoId }
+    }
+    if (cmd === 'conversation_messages') {
+      if (args.after !== null) return posted && args.after < sent.id ? [sent] : []
+      const original = { ...initial, attachments: [{ id: 12, name: 'foto.jpg', kind: 'image' }] }
+      return posted ? [original, sent] : [original]
+    }
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  const photo = pick<HTMLImageElement>('.sac-thread img')
+  expect(photo.src).toBe('blob:foto')
+  type('Resposta')
+  await settle()
+  button('Enviar').click()
+  await settle()
+  expect(posted).toBe(true)
+  const previous = calls('conversation_messages').length
+  cable({ kind: 'refresh', conversationId: 41 })
+  await vi.waitFor(() => expect(calls('conversation_messages').length).toBeGreaterThan(previous))
+  await settle()
+  expect(pick('.sac-thread img')).toBe(photo)
+  expect(revokeObjectURL).not.toHaveBeenCalled()
+  expect(calls('download_attachment')).toHaveLength(1)
+  expect(pick('.sac-thread').textContent).toContain('Resposta')
 })
 
 test('envio e mensagem recebida preservam o histórico quando o operador saiu da ponta', async () => {

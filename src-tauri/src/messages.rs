@@ -13,6 +13,10 @@ pub struct Msg {
     pub(crate) created_at: u64,
     pub(crate) author: String,
     pub(crate) text: String,
+    has_text: bool,
+    deleted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sender_id: Option<u64>,
     pub(crate) kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) echo_id: Option<String>,
@@ -22,6 +26,21 @@ pub struct Msg {
     reply_to: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<crate::media::Attachment>,
+}
+
+pub(crate) fn deleted(item: &Value) -> bool {
+    item["content_attributes"]["deleted"] == true
+}
+
+fn sender_id(item: &Value) -> Option<u64> {
+    if item["message_type"].as_u64() != Some(1) { return None; }
+    let sender = &item["sender"];
+    let mut types = [sender.get("type"), item.get("sender_type")].into_iter().flatten();
+    if !types.next()?.as_str()?.eq_ignore_ascii_case("user")
+        || types.any(|t| !t.as_str().is_some_and(|s| s.eq_ignore_ascii_case("user"))) { return None; }
+    let user = id(sender.get("id").unwrap_or(&item["sender_id"])).ok()?;
+    if item.get("sender_id").is_some_and(|v| v.as_u64() != Some(user)) { return None; }
+    Some(user)
 }
 
 pub(crate) fn decode_message(value: &Value, expected_conversation_id: u64) -> Result<Msg> {
@@ -36,10 +55,12 @@ pub(crate) fn decode_message(value: &Value, expected_conversation_id: u64) -> Re
         (1 | 3, false) => "outgoing",
         _ => return Err("failed"),
     };
-    let attachment = value["attachments"].as_array().is_some_and(|items| !items.is_empty());
-    let attachments = value["attachments"].as_array().into_iter().flatten()
-        .filter_map(crate::media::metadata).collect::<Vec<_>>();
+    let deleted = deleted(value);
+    let files = value["attachments"].as_array().filter(|_| !deleted);
+    let attachment = files.is_some_and(|items| !items.is_empty());
+    let attachments = files.into_iter().flatten().filter_map(crate::media::metadata).collect::<Vec<_>>();
     let text = match value.get("content") {
+        _ if deleted => String::new(),
         Some(Value::String(text)) if !text.is_empty() || !attachment => text.clone(),
         Some(Value::Null | Value::String(_)) | None if !attachments.is_empty() => String::new(),
         Some(Value::Null | Value::String(_)) | None if attachment => "Anexo (visualização indisponível)".into(),
@@ -53,9 +74,11 @@ pub(crate) fn decode_message(value: &Value, expected_conversation_id: u64) -> Re
         id: id(&value["id"])?, conversation_id,
         created_at: value["created_at"].as_u64().filter(|t| *t <= 8_640_000_000_000).ok_or("failed")?,
         author: author.into(), text, kind,
+        sender_id: sender_id(value), deleted,
+        has_text: !deleted && value["content"].as_str().is_some_and(|text| !text.trim().is_empty()),
         echo_id: value["echo_id"].as_str().filter(|s| valid_echo(s)).map(str::to_owned),
         status: value["status"].as_str().map(str::to_owned),
-        reply_to: id(&value["content_attributes"]["in_reply_to"]).ok(),
+        reply_to: id(&value["content_attributes"]["in_reply_to"]).ok().filter(|_| !deleted),
         attachments,
     })
 }
@@ -115,7 +138,19 @@ pub(crate) async fn history_item(state: &Sessions, generation: u64, conversation
     let mut body = state.resource(generation, Resource::Messages(conversation), &query, None, None).await?;
     body["payload"].as_array_mut().and_then(|items| items.iter_mut().find(|item|
         item["id"].as_u64() == Some(message) && item["conversation_id"].as_u64() == Some(conversation)))
-        .map(Value::take).ok_or("failed")
+        .filter(|item| !deleted(item)).map(Value::take).ok_or("failed")
+}
+
+pub(crate) async fn delete(state: &Sessions, generation: u64, conversation: u64, message: u64) -> Result<()> {
+    let item = history_item(state, generation, conversation, message).await?;
+    if sender_id(&item) != Some(state.user_id(generation).await?) { return Err("failed"); }
+    state.resource(generation, Resource::DeleteMessage(conversation, message), &[], None, None).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_message(state: State<'_, Sessions>, generation: u64, conversation_id: u64, message_id: u64) -> Result<()> {
+    delete(&state, generation, conversation_id, message_id).await
 }
 
 #[tauri::command]
@@ -192,6 +227,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deleted_message_redacts_content_attachments_and_preview() {
+        let mut item = json!({"id":6,"conversation_id":41,"message_type":1,"private":true,"created_at":1,
+            "sender":{"type":"user","id":7},"content":"segredo","content_attributes":{"in_reply_to":5},
+            "attachments":[{"id":10,"file_type":"image","content_type":"image/png","data_url":"secret"}]});
+        let dto = serde_json::to_value(decode_message(&item, 41).unwrap()).unwrap();
+        assert_eq!(dto["senderId"], 7);
+        assert_eq!(dto["hasText"], true);
+        item["content_attributes"]["deleted"] = json!(true);
+        let dto = serde_json::to_value(decode_message(&item, 41).unwrap()).unwrap();
+        assert_eq!(dto["deleted"], true);
+        assert_eq!(dto["hasText"], false);
+        assert_eq!(dto["text"], "");
+        assert!(dto.get("attachments").is_none() && dto.get("replyTo").is_none());
+        let row = crate::conversations::row(&json!({"id":41,"inbox_id":3,"last_non_activity_message":item}), false).unwrap();
+        let preview = serde_json::to_value(row).unwrap();
+        assert_eq!(preview["preview"], "Mensagem apagada");
+        assert_eq!(preview["previewMessageId"], 6);
+    }
+
+    #[test]
     fn messages_reject_double_cursor_and_normalize_overlapping_history() {
         assert_eq!(cursor(Some(10), Some(5)), Err("failed"));
         assert_eq!(cursor(None, Some(5)).unwrap(), vec![("after", "5".into())]);
@@ -215,6 +270,8 @@ mod tests {
         let mut attachment = fixture["textResponse"].clone();
         attachment["content"] = Value::Null;
         attachment["attachments"] = json!([{"id":13,"data_url":"https://example.invalid/synthetic"}]);
-        assert_eq!(decode_message(&attachment, 41).unwrap().text, "Anexo (visualização indisponível)");
+        let placeholder = decode_message(&attachment, 41).unwrap();
+        assert_eq!(placeholder.text, "Anexo (visualização indisponível)");
+        assert!(!placeholder.has_text);
     }
 }

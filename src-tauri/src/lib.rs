@@ -94,6 +94,7 @@ pub fn run() {
             conversations::mark_seen,
             messages::conversation_messages,
             messages::send_message,
+            messages::delete_message,
             media::begin_upload,
             media::upload_chunk,
             media::cancel_upload,
