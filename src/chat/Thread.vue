@@ -243,7 +243,8 @@ onBeforeUnmount(() => {
         <li v-for="(message, index) in visible" :key="message.id" class="sac-message-item" :data-message-id="message.id">
           <p v-if="message.day !== visible[index - 1]?.day" class="sac-day"><span>{{ message.day }}</span></p>
           <p v-if="message.kind === 'activity'" class="sac-activity"><Icon name="clock" />{{ message.text }} <span>· {{ message.time }}</span></p>
-          <article v-else class="sac-message" :class="{ 'own-actions': live && !message.deleted && own(message) }" :data-kind="message.kind">
+          <article v-else class="sac-message" :data-kind="message.kind"
+            :class="{ 'own-note': message.kind === 'note' && own(message), 'own-actions': live && !message.deleted && own(message) }">
             <header>
               <strong>{{ message.author }}</strong>
               <span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span>

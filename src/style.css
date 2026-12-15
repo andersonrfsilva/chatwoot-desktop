@@ -191,7 +191,8 @@ body { margin: 0; }
 .sac-message[data-kind='outgoing'] header strong { color: var(--sac-accent); }
 .sac-message[data-kind='incoming'] header strong, .sac-message [aria-label='Lida'] { color: light-dark(#24597d, #9ed6ff); }
 .sac-message > blockquote { border-radius: .2rem .55rem .55rem .2rem; background: color-mix(in srgb, var(--sac-surface) 70%, var(--sac-bg)); }
-.sac-message[data-kind='note'] { justify-self: end; background: var(--sac-note); color: var(--sac-note-ink); border-radius: .65rem; }
+.sac-message[data-kind='note'] { background: var(--sac-note); color: var(--sac-note-ink); border-radius: .65rem; }
+.sac-message.own-note { justify-self: end; }
 .sac-message header { display: flex; justify-content: space-between; gap: .2rem 1.3rem; align-items: baseline; flex-wrap: wrap; font-size: .78rem; }
 .sac-message header > span:last-child { color: var(--sac-muted); font-variant-numeric: tabular-nums; }
 .sac-message[data-kind='note'] header > span:last-child { color: inherit; }

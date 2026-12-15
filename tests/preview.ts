@@ -27,7 +27,8 @@ if (import.meta.env.DEV) {
       { id: 2, kind: 'incoming', author: 'Ana Martins', text: 'Bom dia! Troquei de computador e agora não consigo entrar no portal. Aparece “dispositivo não reconhecido”.', day: 'Hoje, 13 de dezembro', time: '10:31' },
       { id: 3, kind: 'outgoing', author: 'Marina Costa', text: 'Bom dia, Ana! Você ainda tem acesso ao e-mail cadastrado? Posso te orientar na confirmação do novo dispositivo.', day: 'Hoje, 13 de dezembro', time: '10:33' },
       { id: 4, kind: 'incoming', author: 'Ana Martins', text: 'Tenho sim, é o mesmo e-mail de sempre.', day: 'Hoje, 13 de dezembro', time: '10:35' },
-      { id: 5, kind: 'note', author: 'Marina Costa', text: 'Orientação enviada. Aguardando a confirmação do acesso antes de encerrar.', day: 'Hoje, 13 de dezembro', time: '10:40' },
+      { id: 7, kind: 'note', senderId: 2, author: 'Ivo Ramos', text: 'O cadastro já foi conferido.', day: 'Hoje, 13 de dezembro', time: '10:38' },
+      { id: 5, kind: 'note', senderId: 1, author: 'Marina Costa', text: 'Orientação enviada. Aguardando a confirmação do acesso antes de encerrar.', day: 'Hoje, 13 de dezembro', time: '10:40' },
       { id: 6, kind: 'incoming', author: 'Ana Martins', text: 'Ótimo, vou testar agora. Obrigada!', day: 'Hoje, 13 de dezembro', time: '10:42' },
     ],
     contact: { email: 'ana.martins@example.test', phone: '(00) 90000-0042', team: 'Suporte técnico', assignee: 'Marina Costa', labels: ['Acesso', 'Portal do cliente'], history: [
