@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import Attachments from './Attachments.vue'
+import EditorAction from './EditorAction.vue'
 import Recorder from './Recorder.vue'
 import { cannedResponses, checkFile, upload, type Canned } from './mediaApi'
 import Icon from './Icon.vue'
@@ -94,6 +95,45 @@ async function lookup() {
     if (id === epoch.value) searching.value = false
   }
 }
+const formats = [
+  ['bold', 'Negrito', '*'], ['italic', 'Itálico', '_'], ['strike', 'Tachado', '~'],
+  ['code', 'Código inline', '`'], ['mono', 'Monoespaçado', '```'],
+  ['list', 'Lista com marcadores', '- '], ['number', 'Lista numerada', '1. '], ['quote', 'Citação', '> '],
+] as const
+
+async function format(marker: string) {
+  const area = editor.value
+  if (!area || disabled.value || composing.value) return
+  const { value, selectionStart: start, selectionEnd: end } = area
+  let from = start
+  let to = end
+  if (marker.endsWith(' ')) {
+    from = value.slice(0, start).lastIndexOf('\n') + 1
+    const limit = end > start && value[end - 1] === '\n' ? end - 1 : end
+    const lines = value.slice(from, limit).split('\n')
+    const block = lines.map((line, index) => (marker === '1. ' ? `${index + 1}. ` : marker) + line).join('\n')
+    area.setRangeText(block, from, limit, 'end')
+    to = from + block.length
+    if (start === end) from = to
+  } else {
+    const selected = value.slice(start, end)
+    if (selected && marker !== '```') {
+      const formatted = selected.replace(/^([ \t]*)(\S(?:.*\S)?)([ \t]*)$/gm, `$1${marker}$2${marker}$3`)
+      area.setRangeText(formatted, start, end, 'select')
+      from = start + formatted.indexOf(marker) + marker.length
+      to = start + formatted.lastIndexOf(marker)
+      if (formatted === selected) return
+    } else {
+      area.setRangeText(marker + selected + marker, start, end, 'select')
+      from += marker.length
+      to += marker.length
+    }
+  }
+  emit('draft', area.value)
+  await nextTick()
+  area.focus()
+  area.setSelectionRange(from, to)
+}
 async function insert(value: string) {
   const area = editor.value
   if (!area || disabled.value) return
@@ -144,6 +184,12 @@ function keydown(event: KeyboardEvent) {
         <button type="button" :aria-pressed="mode === 'reply'" @click="emit('mode', 'reply')"><Icon name="chat" /> Resposta</button>
         <button type="button" :aria-pressed="mode === 'note'" @click="emit('mode', 'note')"><Icon name="lock" /> Nota privada</button>
       </div>
+      <div class="formats" role="group" aria-label="Formatação WhatsApp">
+        <template v-for="[icon, label, marker] in formats" :key="icon">
+          <span v-if="icon === 'list'" class="divider" />
+          <EditorAction :icon="icon" :label="label" :disabled="disabled" @click="format(marker)" />
+        </template>
+      </div>
       <label class="sac-sr" for="sac-draft">{{ mode === 'note' ? 'Texto da nota privada' : 'Texto da resposta' }}</label>
       <div v-if="quote || missingQuote" class="tools">
         <span v-if="quote">Citando {{ quote.author }}: {{ quote.text.slice(0, 100) || `#${quote.id}` }}</span>
@@ -151,14 +197,15 @@ function keydown(event: KeyboardEvent) {
         <button type="button" :disabled="!!sending" @click="emit('cancelQuote')">Remover citação</button>
       </div>
       <textarea id="sac-draft" ref="editor" v-model="input" rows="2" :readonly="busy || restricted || !!sending" :placeholder="mode === 'note' ? 'Escreva uma nota para a equipe…' : 'Escreva sua resposta…'" aria-describedby="sac-compose-help" @keydown="keydown" @compositionstart="composing = true" @compositionend="composing = false" @change="composing = false" />
-      <div v-if="generation !== undefined" :key="epoch" class="tools">
+      <div class="sac-compose-foot">
+        <div v-if="generation !== undefined" :key="epoch" class="media">
         <input ref="picker" hidden multiple type="file" accept="image/jpeg,image/png,application/pdf" aria-label="Selecionar arquivo" @change="picked" />
-        <button v-if="!file" type="button" :disabled="disabled" @click="picker?.click()">Anexar</button>
+        <EditorAction v-if="!file" icon="clip" label="Anexar" :disabled="disabled" @click="picker?.click()" />
+        <EditorAction icon="smile" label="Emoji" :disabled="disabled" :aria-expanded="emoji" @click="emoji = !emoji" />
         <Recorder v-if="!file" :disabled="disabled" @busy="recording = $event" @error="mediaError = $event" @clip="select([$event], true)" />
         <Attachments v-if="file" :file="file" :conversation-id="conversationId" />
         <button v-if="file || checking" type="button" @click="reset">{{ sending || checking ? 'Cancelar preparação' : 'Remover anexo' }}</button>
-        <button type="button" :disabled="disabled" :aria-expanded="emoji" @click="emoji = !emoji">Emoji</button>
-        <button type="button" :disabled="disabled" :aria-expanded="quick" @click="quick = !quick">Respostas rápidas</button>
+        <EditorAction icon="bolt" label="Respostas rápidas" :disabled="disabled" :aria-expanded="quick" @click="quick = !quick" />
         <div v-if="emoji" class="options">
           <button v-for="symbol in ['🙂', '👍', '🙏', '✅', '❤️']" :key="symbol" type="button" :disabled="disabled" @click="insert(symbol)">{{ symbol }}</button>
         </div>
@@ -169,15 +216,14 @@ function keydown(event: KeyboardEvent) {
           <button v-for="result in results" :key="result.id" class="option" type="button" :disabled="disabled" @click="insert(result.content)">{{ result.shortCode }} · {{ result.content }}</button>
         </div>
         <span v-if="mediaError" role="alert" class="sac-action-error">{{ mediaError }}</span>
-      </div>
-      <div class="sac-compose-foot">
+        </div>
         <div id="sac-compose-help" class="sac-compose-help">
           <p v-if="mode === 'note'" class="sac-note-label"><Icon name="lock" /> Visível apenas para a equipe.</p>
           <p v-if="!canReply && mode === 'reply'">Canal fechado para respostas públicas.</p>
           <p v-if="blocked">{{ blocked }}</p>
-          <p v-else-if="canReply || mode === 'note'"><kbd>Enter</kbd> envia · <kbd>Shift + Enter</kbd> quebra linha</p>
+          <p v-else-if="canReply || mode === 'note'">Enter para enviar<span class="sac-sr"> · Shift + Enter quebra linha</span></p>
         </div>
-        <button type="submit" class="sac-button sac-primary" :disabled="disabled || (!text.trim() && !file)"><Icon :name="mode === 'note' ? 'lock' : 'send'" />{{ sending ? 'Preparando…' : busy ? 'Enviando…' : mode === 'note' ? 'Salvar nota' : 'Enviar' }}</button>
+        <button type="submit" class="sac-button sac-primary" :disabled="disabled || (!text.trim() && !file)">{{ sending ? 'Preparando…' : busy ? 'Enviando…' : mode === 'note' ? 'Salvar nota' : 'Enviar' }}<Icon :name="mode === 'note' ? 'lock' : 'send'" /></button>
       </div>
       <p v-if="error" class="sac-action-error" role="alert">{{ error }}</p>
     </div>
@@ -185,7 +231,17 @@ function keydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.tools, .options { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: .8rem; overflow-wrap: anywhere; }
+.sac-compose-card { border-radius: 1rem; box-shadow: 0 3px 8px #183c4209; }
+.sac-compose-modes { padding-inline: 1rem; gap: 1.5rem; }
+.sac-compose-modes button { min-height: 2.65rem; padding-inline: 0; }
+.sac-compose textarea { font-size: .9375rem; padding: .25rem .55rem; margin-block: 0; }
+.formats, .media, .tools, .options { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: .8rem; overflow-wrap: anywhere; }
+.media, .formats { gap: .2rem; max-width: 100%; }
+.formats { padding: .2rem .55rem 0; }
+.formats :deep(svg) { width: 1rem; height: 1rem; }
+.divider { height: 1rem; width: 1px; background: var(--sac-line); margin-inline: .25rem; }
+.sac-compose-help { flex-basis: 7rem; text-align: right; margin-right: .5rem; }
+.sac-compose-foot { padding: 0 .75rem .65rem .55rem; }
 .tools { padding: 0 .65rem .3rem; }
 .tools :deep(button) { min-height: 2rem; background: transparent; border: 1px solid var(--sac-line); color: inherit; border-radius: .4rem; }
 .options, .option { flex-basis: 100%; text-align: left; }

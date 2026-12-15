@@ -25,10 +25,18 @@ struct Profile {
     name: String,
     account_id: u64,
     pubsub_token: Option<String>,
+    #[serde(default)]
+    avatar_url: Value,
+    #[serde(default)]
+    thumbnail: Value,
     accounts: Vec<Account>,
 }
 
 impl Profile {
+    fn avatar(&self) -> Option<reqwest::Url> {
+        crate::avatar::url(&self.thumbnail).or_else(|| crate::avatar::url(&self.avatar_url))
+    }
+
     fn valid(&self, user: Option<u64>) -> bool {
         valid_id(self.id) && user.is_none_or(|id| id == self.id) && !self.name.trim().is_empty()
             && self.accounts.iter().any(|account| account.id == self.account_id)
@@ -40,6 +48,8 @@ impl Profile {
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     user_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar: Option<&'static str>,
     name: String,
     account_id: u64,
     accounts: Vec<Account>,
@@ -79,11 +89,13 @@ struct State {
     generation: u64,
     queue: Option<(u64, watch::Sender<()>)>,
     upload: Option<crate::media::Upload>,
+    avatars: crate::avatar::Registry,
 }
 
 impl State {
     fn invalidate(&mut self) {
         self.generation += 1;
+        self.avatars.clear();
         self.challenge = None;
         self.queue = None;
         self.upload = None;
@@ -96,6 +108,7 @@ impl State {
         let profile = active.profile.as_ref().ok_or(STALE)?;
         Ok(AuthResult::SignedIn { session: Session {
             user_id: profile.id,
+            avatar: profile.avatar().map(|_| "agent"),
             name: profile.name.clone(),
             account_id: profile.account_id,
             accounts: profile.accounts.clone(),
@@ -130,6 +143,26 @@ pub struct Sessions {
 }
 
 impl Sessions {
+    pub(crate) async fn register_avatars(&self, generation: u64, rows: &mut [crate::conversations::Row]) -> Result<()> {
+        if !rows.iter().any(|row| row.avatar_url.is_some()) { return Ok(()); }
+        let (mut state, _) = self.lock().await?;
+        state.require_generation(generation).map_err(|_| "stale")?;
+        for row in rows {
+            row.avatar = row.avatar_url.take().map(|url| state.avatars.register(url));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn avatar_url(&self, generation: u64, key: &str) -> Result<reqwest::Url> {
+        let (state, _) = self.lock().await?;
+        state.require_generation(generation).map_err(|_| "stale")?;
+        if key == "agent" {
+            state.active.as_ref().and_then(|a| a.profile.as_ref()).and_then(Profile::avatar)
+        } else {
+            state.avatars.resolve(key)
+        }.ok_or("failed")
+    }
+
     pub fn new(directory: Option<std::path::PathBuf>) -> std::result::Result<Self, reqwest::Error> {
         let mut sessions = Self::with(Http::new()?, Vault::Native);
         sessions.cache = cache::Cache::new(directory);
@@ -204,6 +237,7 @@ impl Sessions {
             active.profile = None;
             state.generation += 1;
             state.queue = None;
+            state.avatars.clear();
             state.upload = None;
             self.scope.send_replace(());
             drop(state);
@@ -363,6 +397,7 @@ impl Sessions {
         active.profile = None;
         state.generation += 1;
         state.queue = None;
+        state.avatars.clear();
         state.upload = None;
         self.scope.send_replace(());
         let transition = state.generation;

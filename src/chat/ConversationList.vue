@@ -2,8 +2,10 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { readPreference, savePreference } from '../preferences'
 import Icon from './Icon.vue'
-import { initials, type Choice, type Conversation, type LoadState, type QueueQuery } from './model'
+import Avatar from './Avatar.vue'
+import type { Choice, Conversation, LoadState, QueueQuery } from './model'
 const props = defineProps<{
+  generation: number
   unreadKey: string
   resume?: { queueTop: number }
   rows: readonly Conversation[]; inboxes: readonly Choice[]; query: QueueQuery; state: LoadState; selected: number | null
@@ -32,8 +34,8 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
 <template>
   <section class="sac-queue" aria-labelledby="sac-queue-title">
     <header class="sac-queue-head">
-      <div class="sac-queue-heading"><slot /><p class="sac-kicker">CENTRAL DE ATENDIMENTO</p></div>
       <div class="sac-queue-title">
+        <slot />
         <h1 id="sac-queue-title" tabindex="-1">Conversas</h1>
         <button v-if="state === 'ready'" type="button" class="sac-pill" :class="{ 'has-unread': unread }" :aria-pressed="unreadOnly"
           :title="unreadOnly ? 'Remover filtro de não lidas' : 'Mostrar só conversas com mensagens não lidas nesta página'"
@@ -53,7 +55,7 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
     <div ref="list" class="sac-list" :aria-busy="state === 'loading' || page?.loading" @scroll="rememberScroll">
       <ul v-if="state === 'ready' && visibleRows.length" class="sac-rows">
         <li v-for="row in visibleRows" :key="row.id"><button class="sac-row" type="button" :aria-current="selected === row.id ? 'true' : undefined" @click="emit('select', row.id, $event.currentTarget as HTMLButtonElement)">
-          <span class="sac-avatar" :data-tone="row.id % 4" aria-hidden="true">{{ initials(row.name) }}</span>
+          <Avatar :generation="generation" :avatar="row.avatar" :name="row.name" :tone="row.id % 4" />
           <span class="sac-row-copy"><strong>{{ row.name }}</strong><span class="sac-row-preview">{{ row.preview }}</span><span class="sac-row-inbox"><Icon name="inbox" />{{ row.inbox }}</span></span>
           <span class="sac-row-meta"><span>{{ row.time }}</span><span v-if="row.unread" class="sac-unread"><span class="sac-sr">Não lidas: </span>{{ row.unread }}</span></span>
         </button></li>

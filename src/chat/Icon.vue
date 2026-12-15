@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'SacIcon' })
 const paths = {
+  accounts: 'M3 20V5h12v15M8 20v-4h3v4m4-11h6v11H3M7 9h1m3 0h1m-5 3h1m3 0h1',
   chat: 'M21 11.5a8.4 8.4 0 0 1-8.5 8.5H4l1.3-4A8.5 8.5 0 1 1 21 11.5Z M8 10h8m-8 4h5',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0',
   settings: 'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4',

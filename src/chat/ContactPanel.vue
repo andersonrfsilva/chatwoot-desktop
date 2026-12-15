@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
 import Icon from './Icon.vue'
-import { initials, type Contact, type Conversation, type LoadState } from './model'
-const props = defineProps<{ row: Conversation; contact?: Contact; state?: LoadState; rename?: (name: string) => Promise<void>; saving?: boolean }>()
+import Avatar from './Avatar.vue'
+import type { Contact, Conversation, LoadState } from './model'
+const props = defineProps<{ generation: number; row: Conversation; contact?: Contact; state?: LoadState; rename?: (name: string) => Promise<void>; saving?: boolean }>()
 const emit = defineEmits<{ close: []; retry: [] }>()
 const draft = ref<string | null>(null)
 const error = ref('')
@@ -39,10 +40,10 @@ async function save() {
 
 <template>
   <aside id="sac-contact" class="sac-contact" aria-labelledby="sac-contact-title">
-    <header class="sac-contact-head"><div><p class="sac-kicker">CONTEXTO</p><h2 id="sac-contact-title" tabindex="-1">Detalhes do contato</h2></div><button class="sac-icon-button" type="button" aria-label="Fechar detalhes" @click="emit('close')"><Icon name="close" /></button></header>
+    <header class="sac-contact-head"><h2 id="sac-contact-title" tabindex="-1">Detalhes do contato</h2><button class="sac-icon-button" type="button" aria-label="Fechar detalhes" @click="emit('close')"><Icon name="close" /></button></header>
     <div class="sac-contact-body">
       <div class="sac-contact-card">
-        <span class="sac-avatar" :data-tone="row.id % 4" aria-hidden="true">{{ initials(row.name) }}</span>
+        <Avatar :generation="generation" :avatar="row.avatar" :name="row.name" :tone="row.id % 4" />
         <form v-if="draft !== null" :aria-busy="saving" @submit.prevent="save" @keydown.esc.stop.prevent="edit(false)">
           <input ref="field" v-model="draft" aria-label="Nome do contato" maxlength="255" required :disabled="saving"
             :aria-describedby="error ? 'sac-name-error' : undefined" @input="error = ''" />
@@ -56,15 +57,15 @@ async function save() {
         </div>
         <p>Contato · {{ row.inbox }}</p>
       </div>
+      <div v-if="contact?.email || contact?.phone" class="sac-contact-block sac-contact-lines">
+        <p v-if="contact.phone"><Icon name="phone" /><span class="sac-sr">Telefone: </span>{{ contact.phone }}</p>
+        <p v-if="contact.email"><Icon name="mail" /><span class="sac-sr">E-mail: </span>{{ contact.email }}</p>
+      </div>
       <template v-if="row.labels || contact">
         <section class="sac-contact-block"><h3>Atribuição</h3><dl><div><dt>Equipe</dt><dd>{{ row.team || contact?.team || 'Sem equipe' }}</dd></div><div><dt>Responsável</dt><dd>{{ row.assignee || contact?.assignee || 'Sem responsável' }}</dd></div></dl></section>
         <section class="sac-contact-block"><h3>Etiquetas</h3><ul v-if="(row.labels ?? contact?.labels)?.length" class="sac-tags"><li v-for="label in row.labels ?? contact?.labels" :key="label">{{ label }}</li></ul><p v-else class="sac-muted">Sem etiquetas.</p></section>
       </template>
       <template v-if="contact">
-        <div v-if="contact.email || contact.phone" class="sac-contact-block sac-contact-lines">
-          <p v-if="contact.email"><Icon name="mail" /><span class="sac-sr">E-mail: </span>{{ contact.email }}</p>
-          <p v-if="contact.phone"><Icon name="phone" /><span class="sac-sr">Telefone: </span>{{ contact.phone }}</p>
-        </div>
         <section class="sac-contact-block"><h3>Histórico do contato</h3><ul v-if="contact.history.length" class="sac-contact-history"><li v-for="item in contact.history" :key="item.id"><p class="sac-history-date"><Icon name="clock" />{{ item.date }} · #{{ item.id }}</p><strong>{{ item.subject }}</strong><p>{{ item.status }}</p></li></ul><p v-else class="sac-muted">Nenhum atendimento anterior.</p></section>
       </template>
       <p v-else-if="state === 'loading'" class="sac-contact-block sac-muted" role="status">Carregando dados do contato…</p>

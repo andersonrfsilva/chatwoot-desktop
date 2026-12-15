@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import EditorAction from './EditorAction.vue'
 import { maxUploadBytes, transferMiB } from './mediaApi'
 
 defineOptions({ name: 'ChatRecorder' })
@@ -110,7 +111,7 @@ async function record() {
 </script>
 
 <template>
-  <button v-if="state === 'idle'" type="button" :disabled="disabled" @click="record">Gravar áudio</button>
+  <EditorAction v-if="state === 'idle'" icon="mic" label="Gravar áudio" :disabled="disabled" @click="record" />
   <template v-else>
     <span role="status">{{ state === 'waiting' ? 'Aguardando microfone…' : state === 'recording' ? 'Gravando' : 'Finalizando…' }}</span>
     <template v-if="state === 'recording'">

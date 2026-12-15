@@ -1,9 +1,11 @@
 export type LoadState = 'unavailable' | 'loading' | 'ready' | 'error' | 'forbidden'
 export type Connection = 'unavailable' | 'connecting' | 'online' | 'offline' | 'rejected'
 export type DraftMode = 'reply' | 'note'
-export type Choice = { id: number; name: string }
+export type Choice = { id: number; name: string; reactions?: boolean }
 export type QueueQuery = { search: string; filter: 'mine' | 'all' | 'pending'; inboxId: number | null }
 export type Conversation = {
+  inboxId?: number
+  avatar?: string
   id: number; name: string; inbox: string; preview: string; time: string; unread: number
   status: string; canReply: boolean
   team?: string; assignee?: string; labels?: string[]
@@ -14,12 +16,16 @@ export type ConversationChange =
   | { kind: 'status'; status: 'resolved' | 'open' }
   | { kind: 'label'; label: string; add: boolean }
 export type Attachment = { id: number; name: string; kind: string; size?: number }
+export type Reaction = {
+  kind: 'request' | 'confirmed' | 'failed' | 'received'
+  actor: string; emoji: string; label?: string; request_id?: number; timestamp_ms?: number
+}
 export type Message = {
   id: number; author: string; text: string; time: string; day: string
   kind: 'incoming' | 'outgoing' | 'note' | 'activity'
   status?: string
   senderId?: number; deleted?: boolean; hasText?: boolean
-  replyTo?: number; attachments?: Attachment[]
+  replyTo?: number; attachments?: Attachment[]; reaction?: Reaction
 }
 export type Contact = {
   email?: string; phone?: string; team?: string; assignee?: string; labels: string[]
@@ -43,6 +49,7 @@ export function initials(name: string) {
 
 export type DeskFilter = QueueQuery['filter']
 export type Row = {
+  avatar?: string
   previewMessageId?: number
   id: number; name: string; inboxId: number; preview: string; createdAt: number; unread: number
   status: string; canReply: boolean; contactId?: number; team?: string; assignee?: string; labels: string[]
@@ -50,7 +57,7 @@ export type Row = {
 export type Msg = {
   id: number; conversationId: number; createdAt: number; author: string; text: string
   senderId?: number; deleted?: boolean; hasText?: boolean
-  replyTo?: number; attachments?: Attachment[]
+  replyTo?: number; attachments?: Attachment[]; reaction?: Reaction
   kind: Message['kind']; echoId?: string; status?: string
 }
 export type CableEvent = {

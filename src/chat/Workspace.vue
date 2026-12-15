@@ -5,13 +5,14 @@ import type { Session } from '../api'
 import { edition, fontSize, preferenceKey, readPreference, savePreference } from '../preferences'
 import Settings from '../Settings.vue'
 import Icon from './Icon.vue'
+import Avatar from './Avatar.vue'
 import ConversationList from './ConversationList.vue'
 import Thread from './Thread.vue'
 import Composer from './Composer.vue'
 import ContactPanel from './ContactPanel.vue'
 import AssignmentForm from './AssignmentForm.vue'
 import type { AssignmentOptions, ConversationChange, Message } from './model'
-import { initials, statusLabel, type Choice, type Connection, type Conversation, type DraftMode, type LoadState, type QueueQuery, type ThreadData, type WorkspaceActions } from './model'
+import { statusLabel, type Choice, type Connection, type Conversation, type DraftMode, type LoadState, type QueueQuery, type ThreadData, type WorkspaceActions } from './model'
 import type { PendingMessage } from './composer'
 import { useDraftGuard, useResume } from './resume'
 
@@ -373,14 +374,14 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
 <template>
   <div ref="root" class="sac-workspace" :inert="installing || undefined" :class="{ 'sac-rail-open': railOpen, 'sac-detail-open': contactAllowed && detailsOpen, 'sac-detail-takeover': panelTakesOver, 'sac-show-thread': surface === 'thread' && selected }" @keydown.esc="escape">
     <aside v-show="railOpen" id="sac-rail" class="sac-rail" aria-label="Conta e navegação">
-      <div class="sac-brand" :aria-label="edition.name">
-        <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#b8f58b"/><path d="M7 8h18v13H14l-6 5v-5H7Z" fill="#123c39"/></svg>
-        <strong class="sac-brand-name">{{ edition.name }}</strong>
+      <div class="sac-brand" :title="edition.name">
+        <strong v-if="edition.fixed" aria-hidden="true">{{ edition.name.charAt(0) }}</strong>
+        <Icon v-else name="chat" />
+        <span class="sac-sr">{{ edition.name }}</span>
       </div>
-      <div class="sac-account">
-        <span>CONTA ATIVA</span>
-        <strong>{{ activeAccount?.name }} <small>#{{ session.accountId }}</small></strong>
-        <select v-if="session.accounts.length > 1" :value="session.accountId" :disabled="composer?.hasMedia || live?.mutating" aria-label="Trocar conta" :title="composer?.hasMedia ? 'Conclua ou remova a mídia antes de trocar de conta.' : `${activeAccount?.name ?? 'Conta ativa'} · #${session.accountId}`" @change="emit('switchAccount', Number(($event.target as HTMLSelectElement).value))">
+      <div v-if="session.accounts.length > 1" class="sac-account">
+        <Icon name="accounts" />
+         <select :value="session.accountId" :disabled="composer?.hasMedia || live?.mutating" aria-label="Trocar conta" :title="composer?.hasMedia ? 'Conclua ou remova a mídia antes de trocar de conta.' : `${activeAccount?.name ?? 'Conta ativa'} · #${session.accountId}`" @change="emit('switchAccount', Number(($event.target as HTMLSelectElement).value))">
           <option v-for="account in session.accounts" :key="account.id" :value="account.id">{{ account.name }} · #{{ account.id }}</option>
         </select>
       </div>
@@ -390,12 +391,17 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <button type="button" aria-label="Configurações" title="Configurações" aria-haspopup="dialog" @click="showDialog('settings', $event.currentTarget as HTMLElement)"><Icon name="settings" /><span>Configurações</span></button>
       </nav>
       <div class="sac-rail-foot">
-        <p class="sac-connection" :data-state="connection" role="status"><span></span>{{ connectionLabel[connection] }}</p>
-        <button v-if="live && (connection === 'offline' || connection === 'rejected')" type="button" class="sac-button sac-reconnect" @click="emit('retryQueue')">Reconectar</button>
-        <div class="sac-agent"><span class="sac-avatar" aria-hidden="true">{{ initials(session.name) }}</span><span class="sac-agent-name"><strong :title="session.name">{{ session.name }}</strong><small>Agente</small></span><button class="sac-icon-button" type="button" title="Sair da conta" aria-label="Sair da conta" @click="emit('logout')"><Icon name="logout" /></button></div>
+        <button v-if="live && (connection === 'offline' || connection === 'rejected')" type="button" class="sac-icon-button" aria-label="Reconectar" title="Reconectar" @click="emit('retryQueue')"><Icon name="refresh" /></button>
+        <button class="sac-icon-button" type="button" title="Sair da conta" aria-label="Sair da conta" @click="emit('logout')"><Icon name="logout" /></button>
+        <div class="sac-agent" :title="`${session.name} · ${activeAccount?.name} · ${connectionLabel[connection]}`">
+          <Avatar :name="session.name" :avatar="session.avatar" :generation="session.generation" :tone="0" />
+          <span class="sac-sr">{{ session.name }} · {{ activeAccount?.name }}</span>
+          <span class="sac-connection" :data-state="connection" role="status"><span class="sac-sr">{{ connectionLabel[connection] }}</span></span>
+        </div>
       </div>
     </aside>
-    <ConversationList :resume="resume" @queue-top="resume.queueTop = $event" :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @page="live?.pageBy($event)">
+    <ConversationList :generation="session.generation" :resume="resume" @queue-top="resume.queueTop = $event" :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @page="live?.pageBy($event)">
+      <strong v-if="session.accounts.length > 1" class="sac-account-name">{{ activeAccount?.name }} #{{ session.accountId }}</strong>
       <button type="button" class="sac-icon-button sac-rail-toggle" aria-controls="sac-rail" :aria-expanded="railOpen" :aria-label="railLabel" :title="railLabel" @click="toggleRail"><Icon name="panel" /></button>
       <button v-for="item in otherUncertain" :key="item.echoId" type="button" class="sac-button" :disabled="queueState === 'forbidden' || live?.blocked.has(item.conversationId)" @click="openAlert(item.conversationId)">Conferir envio #{{ item.conversationId }}</button>
     </ConversationList>
@@ -404,14 +410,14 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <header class="sac-work-head">
           <div class="sac-work-identity">
             <button type="button" class="sac-icon-button sac-back" aria-label="Voltar para a fila" @click="backToQueue"><Icon name="arrow" /></button>
-            <span class="sac-avatar" :data-tone="selected.id % 4" aria-hidden="true">{{ initials(selected.name) }}</span>
-            <div><p class="sac-work-reference">#{{ selected.id }} <span>· {{ selected.inbox }}</span></p><h2 ref="title" tabindex="-1">{{ selected.name }}</h2></div>
+            <Avatar :generation="session.generation" :avatar="selected.avatar" :name="selected.name" :tone="selected.id % 4" />
+            <div><h2 ref="title" tabindex="-1">{{ selected.name }}</h2><p class="sac-work-reference">#{{ selected.id }} · {{ selected.inbox }}</p></div>
           </div>
           <div class="sac-work-actions">
             <span v-if="statusLabel[selected.status]" class="sac-status" :data-status="selected.status">{{ statusLabel[selected.status] }}</span>
             <template v-if="live && thread.state !== 'forbidden'">
-              <button class="sac-button" type="button" aria-haspopup="dialog" :disabled="!live.canSend" @click="showDialog('manage', $event.currentTarget as HTMLElement)">Gerenciar</button>
-              <button class="sac-button sac-primary" type="button" aria-haspopup="dialog" :disabled="!live.canSend" @click="showDialog(selected.status === 'resolved' ? 'reopen' : 'resolve', $event.currentTarget as HTMLElement)">{{ selected.status === 'resolved' ? 'Reabrir' : 'Resolver' }}</button>
+              <button class="sac-button" type="button" aria-haspopup="dialog" :disabled="!live.canSend" @click="showDialog('manage', $event.currentTarget as HTMLElement)"><Icon name="swap" /> Gerenciar</button>
+              <button class="sac-button sac-primary" type="button" aria-haspopup="dialog" :disabled="!live.canSend" @click="showDialog(selected.status === 'resolved' ? 'reopen' : 'resolve', $event.currentTarget as HTMLElement)"><Icon name="check" />{{ selected.status === 'resolved' ? 'Reabrir' : 'Resolver' }}</button>
             </template>
             <button v-if="!live" class="sac-button" type="button" aria-haspopup="dialog" :disabled="Boolean(actionBlock) || !actions.transfer || !assignees.length || busyById.has(selected.id)" @click="showDialog('transfer', $event.currentTarget as HTMLElement)"><Icon name="swap" /> Transferir</button>
             <button v-if="!live" class="sac-button sac-primary" type="button" aria-haspopup="dialog" :disabled="Boolean(actionBlock) || !actions.resolve || selected.status === 'resolved' || busyById.has(selected.id)" @click="showDialog('resolve', $event.currentTarget as HTMLElement)"><Icon name="check" /> Resolver</button>
@@ -428,6 +434,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         <p v-if="live?.feedback" class="sac-work-hint" role="status">{{ live.feedback }}</p>
         <Thread :key="`${session.generation}:${selected.id}`" :generation="live ? session.generation : undefined" :conversation-id="selected.id"
           :positions="resume.positions" :can-quote="Boolean(live && mode === 'reply' && selected.canReply && !messageBlock)" @quote="getDraft(selected.id).quoteId = $event.id" @access-error="accessError"
+          :can-react="Boolean(live?.canSend && selected.canReply && inboxes.some(box => box.id === selected?.inboxId && box.reactions))"
           :user-id="session.userId" :can-delete="canDelete" :can-edit-reply="canEditReply" :can-edit-note="canEditNote" @edit="editMessage" @remove="askDelete"
           :data="thread" :active="activeThread" :live="Boolean(live)" :has-older="live?.hasOlder" :older-loading="live?.olderLoading" :has-newer="live?.hasNewer" :load-older="live?.loadOlder" :return-to-tail="live?.returnToTail" @retry="emit('retryThread', selected.id)" @at-tail="live?.atTail($event)" />
         <div v-if="thread.state === 'ready'" class="sac-composer-area">
@@ -456,7 +463,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
       <div v-else class="sac-state"><Icon name="chat" /><h2>Nenhuma conversa aberta</h2><p>{{ queueState === 'unavailable' ? 'O histórico estará disponível quando o serviço de atendimento estiver ativo.' : 'Selecione uma conversa na fila para ver o histórico.' }}</p></div>
     </main>
     <ContactPanel v-if="selected && thread.state !== 'forbidden'" v-show="detailsOpen" :key="`${selected.id}:${live?.contactId}:${detailsOpen}`"
-      :row="selected" :contact="thread.contact" :state="live?.contactState" :rename="live?.renameContact" :saving="live?.renaming"
+      :generation="session.generation" :row="selected" :contact="thread.contact" :state="live?.contactState" :rename="live?.renameContact" :saving="live?.renaming"
       @retry="live?.loadHistory()" @close="toggleDetails(false)" />
     <dialog ref="dialog" class="sac-dialog" aria-labelledby="sac-dialog-title" @close="restoreDialogFocus" @cancel="installing && $event.preventDefault()">
       <header><h2 id="sac-dialog-title">{{ { settings: 'Configurações', notices: 'Avisos', transfer: 'Transferir conversa', resolve: 'Resolver conversa', reopen: 'Reabrir conversa', manage: 'Gerenciar conversa', delete: 'Apagar mensagem?' }[dialogKind] }}</h2><form method="dialog"><button type="submit" :disabled="installing" class="sac-icon-button" aria-label="Fechar"><Icon name="close" /></button></form></header>

@@ -219,7 +219,7 @@ test('identifica o nome completo e o ID da conta ativa quando duas contas compar
   const { user } = mount({ onSwitchAccount, session: { ...session, accountId: 2, accounts: [{ id: 1, name }, { id: 2, name }] } })
   const select = pick<HTMLSelectElement>('[aria-label="Trocar conta"]')
   expect(select.title).toBe(`${name} · #2`)
-  expect(pick('.sac-account strong').textContent).toBe(`${name} #2`)
+  expect(pick('.sac-account-name').textContent).toBe(`${name} #2`)
   expect(select.options[0].text).toBe(`${name} · #1`)
   await user.selectOptions(select, '1')
   expect(onSwitchAccount).toHaveBeenCalledWith(1)

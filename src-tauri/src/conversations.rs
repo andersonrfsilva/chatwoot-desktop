@@ -37,8 +37,12 @@ fn list_query(page: u64, filter: Filter, inbox_id: Option<u64>, search: &str) ->
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     id: u64,
+    #[serde(skip)]
+    pub(crate) avatar_url: Option<reqwest::Url>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) avatar: Option<String>,
     name: String,
-    inbox_id: u64,
+    pub(crate) inbox_id: u64,
     preview: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     preview_message_id: Option<u64>,
@@ -72,6 +76,8 @@ pub(crate) fn row(value: &Value, search: bool) -> Result<Row> {
         id: id(&value["id"])?,
         inbox_id: if search && value["inbox"].is_object() { id(&value["inbox"]["id"])? } else { id(&value["inbox_id"])? },
         name: string(&contact["name"]).unwrap_or("Contato").into(),
+        avatar_url: crate::avatar::url(&contact["thumbnail"]).or_else(|| crate::avatar::url(&contact["avatar_url"])),
+        avatar: None,
         preview: preview.into(),
         preview_message_id: id(&message["id"]).ok(),
         created_at: value["last_activity_at"].as_u64().or_else(|| value["created_at"].as_u64()).unwrap_or_default(),
@@ -98,15 +104,27 @@ pub async fn list_conversations(state: State<'_, Sessions>, generation: u64, req
     }
     let (route, query) = list_query(page, filter, inbox_id, search);
     let body = state.resource(generation, route, &query, None, Some(request_id)).await?;
-    rows(&body, !search.is_empty())
+    let mut result = rows(&body, !search.is_empty())?;
+    state.register_avatars(generation, &mut result).await?;
+    Ok(result)
 }
 
 #[derive(Serialize)]
-pub struct Choice { pub(crate) id: u64, name: String }
+pub struct Choice {
+    pub(crate) id: u64,
+    name: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reactions: bool,
+}
+
+pub(crate) fn supports_reactions(item: &Value) -> bool {
+    item["channel_type"] == "Channel::Api" && item["additional_attributes"]["wa_reactions"] == 1
+}
 
 pub(crate) fn choices(items: &Value) -> Result<Vec<Choice>> {
     items.as_array().ok_or("failed")?.iter().map(|item| Ok(Choice {
         id: id(&item["id"])?, name: string(&item["name"]).ok_or("failed")?.into(),
+        reactions: supports_reactions(item),
     })).collect()
 }
 
@@ -124,7 +142,13 @@ pub(crate) async fn detail_body(state: &Sessions, generation: u64, conversation_
 }
 
 pub(crate) async fn detail(state: &Sessions, generation: u64, conversation_id: u64) -> Result<Row> {
-    row(&detail_body(state, generation, conversation_id).await?, false)
+    detail_row(state, generation, &detail_body(state, generation, conversation_id).await?).await
+}
+
+pub(crate) async fn detail_row(state: &Sessions, generation: u64, body: &Value) -> Result<Row> {
+    let mut result = row(body, false)?;
+    state.register_avatars(generation, std::slice::from_mut(&mut result)).await?;
+    Ok(result)
 }
 
 #[tauri::command]

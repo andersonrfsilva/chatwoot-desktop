@@ -9,7 +9,7 @@ test('preserva rolagem durante erro e restauração, mas zera ao navegar manualm
   const page = ref(1)
   const host = document.createElement('div')
   const app = createApp(() => h(ConversationList, {
-    resume, onQueueTop: value => { resume.queueTop = value },
+    generation: 1, resume, onQueueTop: value => { resume.queueTop = value },
     state: state.value, unreadKey: 'queueResume', rows: [], inboxes: [], selected: null,
     query: { search: 'teste', filter: 'all', inboxId: null },
     page: { number: page.value, previous: page.value > 1, next: true, loading: state.value === 'loading' },

@@ -1,7 +1,7 @@
 {
   "name": "chatwoot-desktop",
   "private": true,
-  "version": "0.1.0-rc.13",
+  "version": "0.1.0-rc.14",
   "type": "module",
   "engines": { "node": "^20.19.0 || >=22.13.0", "pnpm": "10.x" },
   "scripts": {

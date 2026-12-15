@@ -1,4 +1,5 @@
 mod assignment;
+mod avatar;
 mod edition;
 #[cfg(feature = "fixed")]
 mod fixed;
@@ -94,11 +95,13 @@ pub fn run() {
             conversations::mark_seen,
             messages::conversation_messages,
             messages::send_message,
+            messages::react_message,
             messages::delete_message,
             media::begin_upload,
             media::upload_chunk,
             media::cancel_upload,
             media::download_attachment,
+            avatar::download_avatar,
             media::video::open_video,
             media::video::close_video,
             media::save_attachment,

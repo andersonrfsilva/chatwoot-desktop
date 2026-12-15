@@ -1,5 +1,5 @@
 use crate::{
-    conversations::{Choice, Row, choices, detail_body, id, row},
+    conversations::{Choice, Row, choices, detail_body, detail_row, id},
     http::Resource,
     session::Sessions,
 };
@@ -86,7 +86,7 @@ pub(crate) async fn apply(state: &Sessions, generation: u64, conversation_id: u6
         Change::Status { status } => (Resource::ToggleStatus(conversation_id), json!({"status": status, "snoozed_until": null})),
         Change::Label { label, add } => {
             expected_labels = before["labels"].as_array().ok_or("failed")?.iter().map(text).collect::<Result<_>>()?;
-            if expected_labels.contains(&label.as_str()) == *add { return row(&before, false); }
+            if expected_labels.contains(&label.as_str()) == *add { return detail_row(state, generation, &before).await; }
             if *add { expected_labels.push(label); } else { expected_labels.retain(|name| *name != label); }
             (Resource::SetLabels(conversation_id), json!({"labels": expected_labels}))
         }
@@ -109,7 +109,7 @@ pub(crate) async fn apply(state: &Sessions, generation: u64, conversation_id: u6
         }),
     };
     if !confirmed || after["inbox_id"] != inbox { return Err(if uncertain { "uncertain" } else { "conflict" }); }
-    row(&after, false)
+    detail_row(state, generation, &after).await
 }
 
 #[derive(Serialize)]

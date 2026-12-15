@@ -24,8 +24,36 @@ pub struct Msg {
     pub(crate) status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reaction: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<crate::media::Attachment>,
+}
+
+fn allowed_reaction(emoji: &str) -> bool {
+    matches!(emoji, "" | "👍" | "❤️" | "😂" | "😮" | "😢" | "🙏" | "👎" | "🔥" | "🎉" | "👏")
+}
+
+fn reaction(attrs: &Value) -> Option<Value> {
+    id(&attrs["in_reply_to"]).ok()?;
+    let event = &attrs["wa_reaction"];
+    let actor = event["actor"].as_str()?;
+    let emoji = event["emoji"].as_str()?;
+    let kind = event["kind"].as_str()?;
+    if event["v"] != 1 || actor.is_empty() || actor.len() > 128 || emoji.len() > 128
+        || actor.contains(char::is_control) || emoji.contains(char::is_control) { return None; }
+    let mut result = json!({"actor":actor, "emoji":emoji, "kind":kind});
+    match kind {
+        "received" => {
+            if let Some(label) = event["label"].as_str().filter(|s| s.len() <= 256) { result["label"] = json!(label); }
+            if let Ok(ms) = id(&event["timestamp_ms"]) { result["timestamp_ms"] = json!(ms); }
+        }
+        "request" | "confirmed" | "failed" if actor == "self" && allowed_reaction(emoji) => {
+            if kind != "request" { result["request_id"] = json!(id(&event["request_id"]).ok()?); }
+        }
+        _ => return None,
+    }
+    Some(result)
 }
 
 pub(crate) fn deleted(item: &Value) -> bool {
@@ -79,6 +107,7 @@ pub(crate) fn decode_message(value: &Value, expected_conversation_id: u64) -> Re
         echo_id: value["echo_id"].as_str().filter(|s| valid_echo(s)).map(str::to_owned),
         status: value["status"].as_str().map(str::to_owned),
         reply_to: id(&value["content_attributes"]["in_reply_to"]).ok().filter(|_| !deleted),
+        reaction: if kind == "note" && !deleted { reaction(&value["content_attributes"]) } else { None },
         attachments,
     })
 }
@@ -139,6 +168,28 @@ pub(crate) async fn history_item(state: &Sessions, generation: u64, conversation
     body["payload"].as_array_mut().and_then(|items| items.iter_mut().find(|item|
         item["id"].as_u64() == Some(message) && item["conversation_id"].as_u64() == Some(conversation)))
         .filter(|item| !deleted(item)).map(Value::take).ok_or("failed")
+}
+
+#[tauri::command]
+pub async fn react_message(state: State<'_, Sessions>, generation: u64, conversation_id: u64, message_id: u64, emoji: String) -> Result<Msg> {
+    if !allowed_reaction(&emoji) || !valid_id(message_id) { return Err("failed"); }
+    let row = detail(&state, generation, conversation_id).await?;
+    if !row.can_reply { return Err("failed"); }
+    let inboxes = state.resource(generation, Resource::Inboxes, &[], None, None).await?;
+    if !inboxes["payload"].as_array().is_some_and(|items| items.iter().any(|item|
+        item["id"] == row.inbox_id && crate::conversations::supports_reactions(item))) { return Err("failed"); }
+    let target = history_item(&state, generation, conversation_id, message_id).await?;
+    if target["private"] != false || !matches!(target["message_type"].as_u64(), Some(0 | 1 | 3)) { return Err("failed"); }
+    let text = if emoji.is_empty() { "Solicitação: remover reação do WhatsApp".into() }
+        else { format!("Solicitação de reação no WhatsApp: {emoji}") };
+    let payload = json!({"private":true, "message_type":"outgoing", "content":text,
+        "content_attributes":{"in_reply_to":message_id, "wa_reaction":{"v":1,"kind":"request","actor":"self","emoji":emoji}}});
+    let body = state.resource(generation, Resource::Send(conversation_id), &[], Some(payload), None).await?;
+    let ack = decode_message(&body, conversation_id).map_err(|_| "uncertain")?;
+    if ack.reply_to != Some(message_id) || !ack.reaction.as_ref().is_some_and(|r| r["kind"] == "request" && r["emoji"] == emoji) {
+        return Err("uncertain");
+    }
+    Ok(ack)
 }
 
 pub(crate) async fn delete(state: &Sessions, generation: u64, conversation: u64, message: u64) -> Result<()> {
@@ -244,6 +295,27 @@ mod tests {
         let preview = serde_json::to_value(row).unwrap();
         assert_eq!(preview["preview"], "Mensagem apagada");
         assert_eq!(preview["previewMessageId"], 6);
+    }
+
+    #[test]
+    fn messages_reactions_require_opt_in_and_private_linked_events() {
+        let mut inbox = json!({"channel_type":"Channel::Api"});
+        assert!(!crate::conversations::supports_reactions(&inbox));
+        inbox["additional_attributes"] = json!({"wa_reactions":1});
+        assert!(crate::conversations::supports_reactions(&inbox));
+        let mut item = json!({"id":9,"conversation_id":7,"created_at":100,"message_type":1,"private":true,
+            "content":"ok","content_attributes":{"in_reply_to":4,"wa_reaction":{"v":1,"kind":"confirmed","actor":"self","emoji":"","request_id":8,"secret":true}}});
+        let event = |v: &Value| decode_message(v,7).unwrap().reaction;
+        assert_eq!(event(&item), Some(json!({"kind":"confirmed","actor":"self","emoji":"","request_id":8})));
+        item["private"] = json!(false);
+        assert!(event(&item).is_none());
+        item["private"] = json!(true);
+        item["content_attributes"]["wa_reaction"]["emoji"] = json!("ordinary text");
+        assert!(event(&item).is_none());
+        item["content_attributes"]["wa_reaction"] = json!({"v":1,"kind":"received","actor":"contact","emoji":"🥳","timestamp_ms":123});
+        assert_eq!(event(&item).unwrap()["timestamp_ms"], 123);
+        item["content_attributes"]["deleted"] = json!(true);
+        assert!(event(&item).is_none());
     }
 
     #[test]

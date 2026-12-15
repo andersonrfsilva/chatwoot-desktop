@@ -2,6 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type { AssignmentOptions, CableEvent, Choice, ContactHistory, ConversationChange, DeskFilter, Msg, Row } from './chat/model'
 
 export type Session = {
+  avatar?: string
   userId: number
   name: string
   accountId: number
@@ -34,6 +35,8 @@ export const auth = {
 }
 
 export const deskApi = {
+  react: (generation: number, conversationId: number, messageId: number, emoji: string) =>
+    invoke<Msg>('react_message', { generation, conversationId, messageId, emoji }),
   checkpoint: (generation: number, conversationId: number, cursor: number) =>
     invoke<number | null>('checkpoint', { generation, conversationId, cursor }),
   unreadNotifications: (generation: number) => invoke<number>('unread_notifications', { generation }),
