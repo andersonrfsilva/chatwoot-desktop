@@ -36,7 +36,7 @@ To change servers, resolve pending sends, select **Sair da conta** (sign out), t
 
 ## Working with conversations
 
-- **Queue:** the unread filter applies only to the current page, not the entire inbox.
+- **Queue:** unread conversations appear first on each page with orange counters. Select the unread total to filter the current page.
 - **Font size:** under **Configurações**, drag **Tamanho da fonte** (80–150%). Use Ctrl with +, − or 0 to enlarge, reduce or reset. On macOS, use ⌘. Changes apply immediately and are saved on this computer.
 - **Messages:** choose **Resposta** to reply to the customer or **Nota privada** to write to your team. Check the mode before sending.
 - **Your messages:** hover or use Tab to reach **Editar mensagem** or **Apagar**. Editing copies only the text. Once Chatwoot accepts the new message, the app requests deletion of the original and its attachments. Deleting may not remove the recipient’s copy.

@@ -36,7 +36,7 @@ Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e
 
 ## Atendimento e limites
 
-- **Fila:** o filtro de não lidas considera apenas a página atual, não a caixa inteira.
+- **Fila:** conversas não lidas aparecem primeiro em cada página, com contadores laranja. Clique no total de não lidas para filtrar a página atual.
 - **Tamanho da fonte:** em **Configurações**, arraste o controle de 80% a 150%. Use Ctrl com +, − ou 0 para aumentar, diminuir ou restaurar o padrão. No macOS, use ⌘. O ajuste é imediato e fica salvo neste computador.
 - **Mensagens:** use **Resposta** para falar com o cliente e **Nota privada** para escrever à equipe. Confira o modo antes de enviar.
 - **Suas mensagens:** passe o mouse ou use Tab para acessar **Editar mensagem** ou **Apagar**. A edição copia só o texto. Quando o Chatwoot aceita a nova mensagem, o aplicativo solicita a exclusão da original e dos anexos dela. O canal do destinatário pode manter a cópia.

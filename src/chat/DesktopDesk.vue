@@ -116,7 +116,9 @@ const threads = computed((): Partial<Record<number, ThreadData>> => {
       return { ...item, date: date.format(item.createdAt * 1000), status: statusLabel[status] ?? status }
     }),
   } : undefined
-  return { [id]: { state: threadState.value, messages: threadMessages.value, contact } }
+  const sent = desk.lastSent.value
+  return { [id]: { state: threadState.value, messages: threadMessages.value, contact,
+    sentId: sent?.conversationId === id ? sent.id : undefined, isDeleted: desk.isDeleted } }
 })
 const live = computed(() => ({
   selected: selected.value, visible: props.visible, inboxError: Boolean(inboxError.value),

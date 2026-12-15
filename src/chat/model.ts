@@ -25,7 +25,10 @@ export type Contact = {
   email?: string; phone?: string; team?: string; assignee?: string; labels: string[]
   history: { id: number; subject: string; date: string; status: string }[]
 }
-export type ThreadData = { state: LoadState; messages: readonly Message[]; contact?: Contact }
+export type ThreadData = {
+  state: LoadState; messages: readonly Message[]; contact?: Contact
+  sentId?: number; isDeleted?: (conversationId: number, messageId: number) => boolean
+}
 export type SendIntent = { conversationId: number; text: string; private: boolean }
 // Resolve only after confirmation. Reject without mutating the presented projection on failure.
 export type WorkspaceActions = {

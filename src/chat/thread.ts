@@ -1,4 +1,4 @@
-import { shallowRef, ref } from 'vue'
+import { reactive, shallowRef, ref } from 'vue'
 import type { Msg } from './model'
 
 const WINDOW = 400
@@ -28,7 +28,7 @@ export function useThread(accept: (msg: Msg) => void) {
   let revision = 0
   const liveChanges = new Map<number, number>()
   // IDs survive window eviction and conversation switches, never a session change.
-  const deleted = new Map<number, Set<number>>()
+  const deleted = reactive(new Map<number, Set<number>>())
   function isDeleted(id: number, messageId: number) {
     return deleted.get(id)?.has(messageId) === true
   }
@@ -72,7 +72,7 @@ export function useThread(accept: (msg: Msg) => void) {
       const status = !msg.status || changed && typeof nextStatus !== 'number' ||
         typeof previousStatus === 'number' && typeof nextStatus === 'number' && previousStatus > nextStatus
         ? old.status : msg.status
-      byId.set(msg.id, { ...(changed ? old : msg), echoId: msg.echoId ?? old.echoId, status })
+      byId.set(msg.id, { ...(changed ? old : msg), replyTo: msg.replyTo ?? old.replyTo, echoId: msg.echoId ?? old.echoId, status })
     }
     const sorted = [...byId.values()].sort(order)
     const keepOlder = direction === 'older' || direction === 'newer' && !atTail.value && messages.value.length > 0

@@ -755,6 +755,7 @@ export function useDesk(session: Session, revalidate: () => void) {
 
   return {
     rows, inboxes, filter, inboxId, search, selectedId, detail, history, messages, pending,
+    lastSent: composer.lastSent, isDeleted: thread.isDeleted,
     options, change, changing, sending, deleteMessage, deleting, feedback, blocked, accessError, sessionExpired,
     loading, hasMore, olderLoading, hasOlder, hasNewer, error, threadError, historyError, inboxError,
     connection, canSend, threadLoading, historyLoading, unreadNotifications, storageError: composer.storageError,

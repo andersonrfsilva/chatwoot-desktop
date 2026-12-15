@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch } from 'vue'
+import { deskApi } from '../api'
 import Icon from './Icon.vue'
 import Attachments from './Attachments.vue'
-import type { Message, ThreadData } from './model'
+import type { Message, Msg, ThreadData } from './model'
 defineOptions({ name: 'ChatThread' })
 const props = defineProps<{
   generation?: number; conversationId: number; canQuote?: boolean
@@ -17,6 +18,35 @@ const emit = defineEmits<{
 }>()
 function own(message: Message) {
   return props.userId !== undefined && message.senderId === props.userId && (message.kind === 'outgoing' || message.kind === 'note')
+}
+const originals = computed(() => new Map(props.data.messages.map(message => [message.id, message])))
+const earlier = shallowReactive(new Map<number, Msg | null>())
+const missing = computed(() => {
+  if (!props.live || props.data.state !== 'ready') return undefined
+  return props.data.messages.find(({ replyTo }) => replyTo && !originals.value.has(replyTo) &&
+    !earlier.has(replyTo) && !props.data.isDeleted?.(props.conversationId, replyTo))?.replyTo
+})
+watch(missing, async (id, _, onCleanup) => {
+  if (!id || props.generation === undefined) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    // Chatwoot paginates by exclusive message ID. Keep this page out of the visible history.
+    const page = await deskApi.messages(props.generation, props.conversationId, id + 1, null)
+    if (!current) return
+    const original = page.find(item => item.id === id && item.conversationId === props.conversationId)
+    earlier.set(id, original ?? null)
+  } catch (reason) {
+    if (!current) return
+    emit('accessError', props.conversationId, reason)
+    earlier.set(id, null)
+  }
+}, { immediate: true })
+function quoteText(id: number) {
+  const original = originals.value.get(id) ?? earlier.get(id)
+  if (original?.deleted || props.data.isDeleted?.(props.conversationId, id)) return 'Mensagem apagada'
+  if (!original || original.kind === 'note' || original.kind === 'activity') return 'Mensagem original indisponível'
+  return `${original.author}: ${original.text || original.attachments?.[0]?.name || 'Anexo'}`
 }
 const viewport = useTemplateRef('viewport')
 const unseen = ref(0)
@@ -74,16 +104,19 @@ async function older() {
     reportTail()
   }
 }
-async function jump() {
+async function jump(focus = true) {
   if (paging) return
   if (props.hasNewer && props.returnToTail) {
     paging = true
     reportTail()
     try { await props.returnToTail(); await nextTick() } finally { paging = false }
   }
-  viewport.value?.focus({ preventScroll: true })
+  if (focus) viewport.value?.focus({ preventScroll: true })
   bottom()
 }
+watch(() => props.data.sentId, id => {
+  if (id && props.active) void jump(false)
+}, { flush: 'post' })
 watch([() => props.data.state, () => props.data.messages.at(-1)?.id], async ([state, tail], previous) => {
   if (props.live) emit('atTail', false)
   if (state !== 'ready') { unseen.value = 0; return }
@@ -152,7 +185,7 @@ onBeforeUnmount(() => {
                 </span>
               </span>
             </header>
-            <small v-if="message.replyTo">Em resposta à mensagem #{{ message.replyTo }}</small>
+            <blockquote v-if="message.replyTo" aria-label="Mensagem citada">{{ quoteText(message.replyTo) }}</blockquote>
             <p>{{ message.text }}</p>
             <template v-if="generation !== undefined">
               <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
@@ -173,11 +206,15 @@ onBeforeUnmount(() => {
       </ol>
       <div v-else class="sac-state" role="status"><Icon name="chat" /><strong>{{ { ready: 'Nenhuma mensagem neste atendimento', unavailable: 'Histórico indisponível', loading: 'Carregando histórico…', error: 'Não foi possível carregar o histórico', forbidden: 'Sem acesso a esta conversa' }[data.state] }}</strong><button v-if="data.state === 'error'" type="button" class="sac-button" @click="emit('retry')">Tentar novamente</button></div>
     </section>
-    <div v-if="unseen || hasNewer" class="sac-jump"><span v-if="unseen" class="sac-sr" role="status">{{ unseen }} novas mensagens</span><button class="sac-button" type="button" @click="jump"><Icon name="down" /> {{ hasNewer ? 'Voltar às mensagens recentes' : `Ir para novas mensagens (${unseen})` }}</button></div>
+    <div v-if="unseen || hasNewer" class="sac-jump"><span v-if="unseen" class="sac-sr" role="status">{{ unseen }} novas mensagens</span><button class="sac-button" type="button" @click="jump()"><Icon name="down" /> {{ hasNewer ? 'Voltar às mensagens recentes' : `Ir para novas mensagens (${unseen})` }}</button></div>
   </div>
 </template>
 
 <style scoped>
+blockquote {
+  margin: .35rem 0; padding: .25rem .55rem; border-inline-start: 3px solid var(--sac-accent);
+  font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .time { display: inline-flex; align-items: center; gap: .25rem; }
 .time .sac-icon { display: block; width: 1rem; height: 1rem; }
 .sac-message { position: relative; max-width: min(88%, 100% - 2.75rem); }

@@ -107,6 +107,17 @@ test('fonte muda na hora, respeita limites, persiste e volta ao padrão', async 
   expect(root.fontSize).toBe('100%')
 })
 
+test('não lidas ficam antes das lidas sem alterar a ordem dentro de cada grupo', async () => {
+  respond = cmd => cmd === 'list_conversations'
+    ? [{ ...row(41), unread: 0 }, row(42), { ...row(43), unread: 0 }, { ...row(44), unread: 7 }]
+    : undefined
+  await mount()
+  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual([
+    'Contato A 42', 'Contato A 44', 'Contato A 41', 'Contato A 43',
+  ])
+  expect(pick('.sac-pill').textContent).toContain('9 não lidas')
+})
+
 test('não lidas filtra somente a página, persiste e pode ser desativado com zero mensagens', async () => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
@@ -455,7 +466,24 @@ test('o envio e a atualização do histórico mantêm a mesma prévia sem baixar
   expect(pick('.sac-thread').textContent).toContain('Resposta')
 })
 
-test('envio e mensagem recebida preservam o histórico quando o operador saiu da ponta', async () => {
+test('resposta encontra original anterior à página sem inserir histórico e respeita exclusão', async () => {
+  respond = (command, args) => {
+    if (command !== 'conversation_messages' || args.after !== null) return
+    if (args.before === initial.id + 1) return [initial]
+    return [{ ...initial, id: 30, text: 'Certo', replyTo: initial.id }]
+  }
+  await mount()
+  queueRows()[0].click()
+  await settle()
+  expect(pick('blockquote').textContent).toBe(`Contato A: ${initial.text}`)
+  expect(document.querySelectorAll('.sac-message')).toHaveLength(1)
+  cable({ kind: 'message', message: { ...initial, deleted: true } })
+  await settle()
+  expect(pick('blockquote').textContent).toBe('Mensagem apagada')
+  expect(pick('.sac-thread').textContent).not.toContain(initial.text)
+})
+
+test('Enter segue a resposta confirmada, mas receber durante a leitura não desloca o histórico', async () => {
   let accept!: (message: Msg) => void
   const post = new Promise<Msg>(resolve => { accept = resolve })
   respond = command => command === 'send_message' ? post : undefined
@@ -470,9 +498,12 @@ test('envio e mensagem recebida preservam o histórico quando o operador saiu da
   box.dispatchEvent(new Event('scroll'))
   const quote = button('Citar')
   expect(quote.textContent).toBe('')
+  quote.click()
+  await settle()
   type('Resposta')
   await settle()
-  button('Enviar').click()
+  draft().focus()
+  draft().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
   await settle()
   expect(quote.isConnected).toBe(true)
   expect(quote.disabled).toBe(true)
@@ -481,9 +512,12 @@ test('envio e mensagem recebida preservam o histórico quando o operador saiu da
   await settle()
   expect(box.scrollTop).toBe(180)
   expect(pick('.sac-jump').textContent).toContain('Ir para novas mensagens')
-  accept({ ...initial, id: 7, kind: 'outgoing', echoId: calls('send_message')[0].echoId })
+  accept({ ...initial, id: 7, text: 'Resposta', kind: 'outgoing', echoId: calls('send_message')[0].echoId })
   await settle()
-  expect(box.scrollTop).toBe(180)
+  expect(pick('[data-message-id="7"] blockquote').textContent).toBe(`Contato A: ${initial.text}`)
+  expect(box.scrollTop).toBe(box.scrollHeight)
+  expect(document.activeElement).toBe(draft())
+  expect(document.querySelector('.sac-jump')).toBeNull()
   expect(quote.disabled).toBe(false)
 })
 

@@ -13,7 +13,9 @@ const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonEleme
 const list = useTemplateRef('list')
 const unread = computed(() => props.rows.reduce((total, row) => total + row.unread, 0))
 const unreadOnly = ref(readPreference(props.unreadKey) === 'true')
-const visibleRows = computed(() => unreadOnly.value ? props.rows.filter(row => row.unread > 0) : props.rows)
+const visibleRows = computed(() => unreadOnly.value
+  ? props.rows.filter(row => row.unread > 0)
+  : props.rows.slice().sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0)))
 watch(unreadOnly, value => savePreference(props.unreadKey, String(value)))
 watch([() => props.state, () => props.page?.number, unreadOnly], ([state], [previous]) => {
   if (!list.value || state !== 'ready') return
@@ -33,7 +35,7 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
       <div class="sac-queue-heading"><slot /><p class="sac-kicker">CENTRAL DE ATENDIMENTO</p></div>
       <div class="sac-queue-title">
         <h1 id="sac-queue-title" tabindex="-1">Conversas</h1>
-        <button v-if="state === 'ready'" type="button" class="sac-pill" :aria-pressed="unreadOnly"
+        <button v-if="state === 'ready'" type="button" class="sac-pill" :class="{ 'has-unread': unread }" :aria-pressed="unreadOnly"
           :title="unreadOnly ? 'Remover filtro de não lidas' : 'Mostrar só conversas com mensagens não lidas nesta página'"
           @click="unreadOnly = !unreadOnly">
           <span aria-live="polite">{{ unread }} {{ unread === 1 ? 'não lida' : 'não lidas' }}</span><span class="sac-sr"> nesta página, filtrar conversas</span>

@@ -30,6 +30,7 @@ export function hasPendingSend(): boolean {
 
 export function useComposer(session: Session, replace: (message: Msg, original: number) => void) {
   const pending = shallowRef<PendingMessage[]>([])
+  const lastSent = shallowRef<{ conversationId: number; id: number }>()
   const cursors = new Map<string, number | null>()
   const prefix = preferenceKey(session, 'pending-send.')
   const storageError = shallowRef('')
@@ -91,6 +92,10 @@ export function useComposer(session: Session, replace: (message: Msg, original: 
       message.kind === (item.private ? 'note' : 'outgoing'))
     if (!item) return
     remove(item.echoId)
+    if (item.state === 'sending' && !message.deleted && message.status !== 'failed') {
+      lastSent.value = { conversationId: message.conversationId, id: message.id }
+    }
+    if (!message.deleted && item.replyTo) message.replyTo ??= item.replyTo
     if (item.replaces && item.state !== 'failed') replace(message, item.replaces)
   }
   function redact(id?: number) {
@@ -103,5 +108,5 @@ export function useComposer(session: Session, replace: (message: Msg, original: 
       return { ...item, text: '', attachment: false, replyTo: undefined, replaces: undefined, state: 'uncertain', reconciled: false }
     })
   }
-  return { pending, cursors, storageError, begin, update, accept, remove, redact }
+  return { pending, cursors, storageError, lastSent, begin, update, accept, remove, redact }
 }
