@@ -36,7 +36,7 @@ Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e
 
 ## Atendimento e limites
 
-- **Fila:** conversas não lidas aparecem primeiro em cada página, com contadores laranja. Clique no total de não lidas para filtrar a página atual.
+- **Fila:** clique no total de não lidas para colocar essas conversas no topo da página atual sem ocultar as lidas. Clique de novo para restaurar a ordem original.
 - **Tamanho da fonte:** em **Configurações**, arraste o controle de 80% a 150%. Use Ctrl com +, − ou 0 para aumentar, diminuir ou restaurar o padrão. No macOS, use ⌘. O ajuste é imediato e fica salvo neste computador.
 - **Mensagens:** use **Resposta** para falar com o cliente e **Nota privada** para escrever à equipe. Confira o modo antes de enviar.
 - **Formatação:** selecione o texto e use a barra para aplicar negrito, itálico, tachado, código, listas ou citações. O editor envia os marcadores do WhatsApp como texto. Outros canais podem exibir os marcadores literalmente.
@@ -48,7 +48,7 @@ Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e
 - **Prévias:** imagens JPEG e PNG e vídeos MP4 e WebM carregam automaticamente quando aparecem na conversa. Clique na prévia para ocupar a janela inteira. Use **+** e **−** para ajustar o zoom da imagem ou os controles do player para assistir ao vídeo. Pressione **Esc** para voltar à conversa. A reprodução depende dos codecs do sistema.
 - **Confirmação de envio incerta:** confira o histórico e a entrega antes de tentar novamente. O servidor pode ter recebido a mensagem, e o reenvio pode duplicá-la.
 
-![Tema escuro com o filtro de não lidas ativo e uma nota privada em edição, visível apenas para a equipe](screenshots/nota-privada.webp)
+![Tema escuro com as não lidas no topo e uma nota privada em edição, visível apenas para a equipe](screenshots/nota-privada.webp)
 
 ### Retomar uma conversa ao trocar de conta
 

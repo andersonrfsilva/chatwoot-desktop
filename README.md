@@ -36,7 +36,7 @@ To change servers, resolve pending sends, select **Sair da conta** (sign out), t
 
 ## Working with conversations
 
-- **Queue:** unread conversations appear first on each page with orange counters. Select the unread total to filter the current page.
+- **Queue:** click the unread total to move unread conversations to the top of the current page without hiding read conversations. Click again to restore the original order.
 - **Font size:** under **Configurações**, drag **Tamanho da fonte** (80–150%). Use Ctrl with +, − or 0 to enlarge, reduce or reset. On macOS, use ⌘. Changes apply immediately and are saved on this computer.
 - **Messages:** choose **Resposta** to reply to the customer or **Nota privada** to write to your team. Check the mode before sending.
 - **Formatting:** select text and use the toolbar for bold, italics, strikethrough, code, lists or quotes. The editor sends WhatsApp markers as text. Other channels may display the markers literally.
@@ -48,7 +48,7 @@ To change servers, resolve pending sends, select **Sair da conta** (sign out), t
 - **Media previews:** JPEG and PNG images and MP4 and WebM videos load automatically as you scroll them into view. Click a preview to fill the app window. Use **+** and **−** to zoom images or the player controls for video. Press **Esc** to return to the conversation. Video playback depends on system codecs.
 - **Unconfirmed sends:** check history and delivery status before retrying. If the server received the message, resending it can create a duplicate.
 
-![Dark theme with the unread filter active and a team-only private note in progress](docs/screenshots/nota-privada.webp)
+![Dark theme with unread conversations first and a team-only private note in progress](docs/screenshots/nota-privada.webp)
 
 ### Resume work after switching accounts
 

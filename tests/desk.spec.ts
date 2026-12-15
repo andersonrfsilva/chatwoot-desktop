@@ -112,13 +112,19 @@ test('não lidas ficam antes das lidas sem alterar a ordem dentro de cada grupo'
     ? [{ ...row(41), unread: 0 }, row(42), { ...row(43), unread: 0 }, { ...row(44), unread: 7 }]
     : undefined
   await mount()
-  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual([
-    'Contato A 42', 'Contato A 44', 'Contato A 41', 'Contato A 43',
-  ])
+  const names = () => queueRows().map(node => node.querySelector('strong')?.textContent)
+  const original = ['Contato A 41', 'Contato A 42', 'Contato A 43', 'Contato A 44']
+  expect(names()).toEqual(original)
+  pick('.sac-pill').click()
+  await settle()
+  expect(names()).toEqual(['Contato A 42', 'Contato A 44', 'Contato A 41', 'Contato A 43'])
   expect(pick('.sac-pill').textContent).toContain('9 não lidas')
+  pick('.sac-pill').click()
+  await settle()
+  expect(names()).toEqual(original)
 })
 
-test('não lidas filtra somente a página, persiste e pode ser desativado com zero mensagens', async () => {
+test('prioridade de não lidas persiste por servidor e mantém a lista com zero não lidas', async () => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
   respond = (cmd, args) => cmd === 'list_conversations'
@@ -127,7 +133,7 @@ test('não lidas filtra somente a página, persiste e pode ser desativado com ze
   await mount(true)
   pick('.sac-pill').click()
   await settle()
-  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Contato A 41'])
+  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Contato A 41', 'Contato A 42'])
   expect(calls('list_conversations')).toHaveLength(1)
   app?.unmount()
   const original = respond
@@ -140,8 +146,8 @@ test('não lidas filtra somente a página, persiste e pode ser desativado com ze
   expect(pick('.sac-pill').getAttribute('aria-pressed')).toBe('true')
   button('Próxima').click()
   await settle()
-  expect(queueRows()).toHaveLength(0)
-  expect(pick('.sac-state').textContent).toContain('Nenhuma mensagem não lida nesta página')
+  expect(queueRows()[0].textContent).toContain('Contato A 43')
+  expect(pick('.sac-pill').textContent).toContain('0 não lidas')
   pick('.sac-pill').click()
   await settle()
   expect(queueRows()[0].textContent).toContain('Contato A 43')

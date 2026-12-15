@@ -14,12 +14,12 @@ const props = defineProps<{
 const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; page: [direction: -1 | 1]; queueTop: [number] }>()
 const list = useTemplateRef('list')
 const unread = computed(() => props.rows.reduce((total, row) => total + row.unread, 0))
-const unreadOnly = ref(readPreference(props.unreadKey) === 'true')
-const visibleRows = computed(() => unreadOnly.value
-  ? props.rows.filter(row => row.unread > 0)
-  : props.rows.slice().sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0)))
-watch(unreadOnly, value => savePreference(props.unreadKey, String(value)))
-watch([() => props.state, () => props.page?.number, unreadOnly], ([state], [previous]) => {
+const unreadFirst = ref(readPreference(props.unreadKey) === 'true')
+const visibleRows = computed(() => unreadFirst.value
+  ? props.rows.slice().sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0))
+  : props.rows)
+watch(unreadFirst, value => savePreference(props.unreadKey, String(value)))
+watch([() => props.state, () => props.page?.number, unreadFirst], ([state], [previous]) => {
   if (!list.value || state !== 'ready') return
   list.value.scrollTop = previous === 'ready' ? 0 : props.resume?.queueTop ?? 0
   if (previous === 'ready') emit('queueTop', 0)
@@ -37,11 +37,11 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
       <div class="sac-queue-title">
         <slot />
         <h1 id="sac-queue-title" tabindex="-1">Conversas</h1>
-        <button v-if="state === 'ready'" type="button" class="sac-pill" :class="{ 'has-unread': unread }" :aria-pressed="unreadOnly"
-          :title="unreadOnly ? 'Remover filtro de não lidas' : 'Mostrar só conversas com mensagens não lidas nesta página'"
-          @click="unreadOnly = !unreadOnly">
-          <span aria-live="polite">{{ unread }} {{ unread === 1 ? 'não lida' : 'não lidas' }}</span><span class="sac-sr"> nesta página, filtrar conversas</span>
-          <Icon v-if="unreadOnly" name="check" />
+        <button v-if="state === 'ready'" type="button" class="sac-pill" :class="{ 'has-unread': unread }" :aria-pressed="unreadFirst"
+          :title="unreadFirst ? 'Restaurar ordem original' : 'Colocar conversas não lidas no topo desta página'"
+          @click="unreadFirst = !unreadFirst">
+          <span aria-live="polite">{{ unread }} {{ unread === 1 ? 'não lida' : 'não lidas' }}</span><span class="sac-sr"> nesta página, não lidas primeiro</span>
+          <Icon v-if="unreadFirst" name="check" />
         </button>
       </div>
       <label class="sac-search"><Icon name="search" /><span class="sac-sr">Buscar conversas</span><input type="search" placeholder="Buscar conversas" :value="query.search" :disabled="state === 'unavailable'" @input="change({ search: ($event.target as HTMLInputElement).value })" /></label>
@@ -62,8 +62,7 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
       </ul>
       <div v-else class="sac-state" role="status"><Icon name="inbox" />
         <strong>{{ { ready: 'Nenhuma conversa', unavailable: 'Fila indisponível', loading: 'Carregando conversas…', error: 'Não foi possível carregar a fila', forbidden: 'Sem acesso à fila' }[state] }}</strong>
-        <p v-if="state === 'ready' && unreadOnly">Nenhuma mensagem não lida nesta página. Clique no contador para remover o filtro.</p>
-        <p v-else-if="state === 'ready'">Altere a busca ou os filtros para ver outras conversas.</p>
+        <p v-if="state === 'ready'">Altere a busca ou os filtros para ver outras conversas.</p>
         <p v-if="state === 'unavailable'">O serviço de atendimento não está disponível nesta versão.</p>
         <button v-if="state === 'error'" type="button" class="sac-button" @click="emit('retry')"><Icon name="refresh" /> Tentar novamente</button>
       </div>
