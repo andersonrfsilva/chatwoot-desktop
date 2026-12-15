@@ -230,6 +230,7 @@ it('resposta rápida exige revisão e citação segue apenas no envio explícito
 
 it.each([
   ['image', 'image/jpeg', [255, 216, 255]],
+  ['image', 'image/webp', [82, 73, 70, 70, 20, 12, 8, 0, 87, 69, 66, 80, 86, 80, 56, 88]],
   ['video', 'video/mp4', [0, 0, 0, 20, 102, 116, 121, 112]],
   ['video', 'video/webm', [26, 69, 223, 163]],
 ] as const)('abre a prévia automática de %s (%s) com zoom somente na imagem', async (kind, mime, bytes) => {

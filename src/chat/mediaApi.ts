@@ -9,11 +9,13 @@ export function cannedResponses(generation: number, search: string) {
   return invoke<Canned[]>('canned_responses', { generation, search })
 }
 
-function format(buffer: ArrayBuffer, video = false) {
+function format(buffer: ArrayBuffer, kind?: string) {
   const bytes = new Uint8Array(buffer)
+  const video = kind === 'video'
   const starts = (...signature: number[]) => signature.every((byte, index) => bytes[index] === byte)
   if (starts(255, 216, 255)) return 'image/jpeg'
   if (starts(137, 80, 78, 71, 13, 10, 26, 10)) return 'image/png'
+  if (kind === 'image' && starts(82, 73, 70, 70) && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP') return 'image/webp'
   if (starts(37, 80, 68, 70, 45)) return 'application/pdf'
   if (starts(26, 69, 223, 163)) return video ? 'video/webm' : audioFormats[0]
   if (starts(79, 103, 103, 83)) return audioFormats[1]
@@ -48,7 +50,7 @@ export function closeVideo(rid: number) {
 
 export async function download(generation: number, conversationId: number, messageId: number, attachmentId: number, kind: string) {
   const data = await invoke<ArrayBuffer>('download_attachment', { generation, conversationId, messageId, attachmentId })
-  const mime = format(data, kind === 'video')
+  const mime = format(data, kind)
   if (!mime?.startsWith(`${kind}/`) || data.byteLength > maxBufferedBytes) throw new Error('Formato ou tamanho incompatível.')
   return new Blob([data], { type: mime })
 }

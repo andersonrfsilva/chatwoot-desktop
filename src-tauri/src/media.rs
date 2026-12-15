@@ -71,6 +71,7 @@ fn format_for(mime: &str) -> Option<(&'static str, &'static str)> {
 
 fn download_format(mime: &str) -> Option<(&'static str, &'static str)> {
     match mime {
+        "image/webp" => Some(("image/webp", ".webp")),
         "video/mp4" => Some(("video/mp4", ".mp4")),
         "video/webm" => Some(("video/webm", ".webm")),
         _ => format_for(mime),
@@ -79,6 +80,7 @@ fn download_format(mime: &str) -> Option<(&'static str, &'static str)> {
 
 #[derive(Default)]
 struct Signature {
+    size: usize,
     head: Vec<u8>,
     tail: Vec<u8>,
     found: Vec<&'static [u8]>,
@@ -87,6 +89,7 @@ struct Signature {
 
 impl Signature {
     fn push(&mut self, mime: &str, chunk: &[u8]) {
+        self.size += chunk.len();
         self.head.extend_from_slice(&chunk[..chunk.len().min(16 - self.head.len())]);
         let markers: &[&'static [u8]] = match mime {
             "audio/webm" => &[b"webm", b"A_OPUS", b"OpusHead", b"\x1f\x43\xb6\x75", b"V_VP", b"V_AV1"],
@@ -127,6 +130,9 @@ impl Signature {
         match mime {
         "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff") && self.tail.ends_with(b"\xff\xd9"),
         "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(12..16) == Some(b"IHDR") && self.tail.ends_with(b"IEND\xaeB`\x82"),
+        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+            && matches!(bytes.get(12..16), Some(b"VP8 " | b"VP8L" | b"VP8X"))
+            && self.size > 20 && bytes[4..8] == ((self.size - 8) as u32).to_le_bytes(),
         "application/pdf" => bytes.starts_with(b"%PDF-") && self.tail.ends_with(b"%%EOF"),
         "audio/webm" => bytes.starts_with(b"\x1aE\xdf\xa3") && has(b"webm") && has(b"A_OPUS")
             && has(b"OpusHead") && has(b"\x1f\x43\xb6\x75") && !has(b"V_VP") && !has(b"V_AV1"),
@@ -431,6 +437,20 @@ mod tests {
         assert!(!matches_bytes("application/pdf", b"%PDF-1.7\n%%E OF"));
         assert!(!matches_bytes("audio/mp4", b"0000ftypmdatmp4avide"));
         assert!(matches_bytes("image/png", b"\x89PNG\r\n\x1a\n0000IHDRIEND\xaeB`\x82"));
+    }
+
+    #[test]
+    fn media_webp_stickers_require_complete_riff_and_are_download_only() {
+        assert_eq!(download_format("image/webp"), Some(("image/webp", ".webp")));
+        for chunk in [b"VP8 ", b"VP8L", b"VP8X"] {
+            let mut file = *b"RIFF\x10\0\0\0WEBPVP8X\x04\0\0\0data";
+            file[12..16].copy_from_slice(chunk);
+            assert!(matches_bytes("image/webp", &file));
+            assert!(!matches_bytes("image/webp", &file[..22]));
+            file[8..12].copy_from_slice(b"WAVE");
+            assert!(!matches_bytes("image/webp", &file));
+        }
+        assert!(Upload::new(1, false, "image/webp", 24).is_err());
     }
 
     #[test]
