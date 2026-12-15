@@ -109,7 +109,7 @@ async function load(save: boolean) {
 </script>
 
 <template>
-  <div class="media">
+  <div class="attachment">
     <template v-if="visual && (video || !oversized)">
       <button ref="tile" class="tile" type="button" :disabled="!preview && (!remote || !error)"
         :aria-label="preview ? (video ? 'Ampliar vídeo' : 'Ampliar imagem') : undefined" @click="preview ? open() : load(false)">
@@ -140,25 +140,28 @@ async function load(save: boolean) {
         </template>
       </dialog>
     </template>
-    <span>{{ file?.name ?? remote?.name }} <template v-if="file?.size || remote?.size">· {{ Math.ceil((file?.size ?? remote?.size ?? 0) / 1024) }} KiB</template></span>
-    <template v-if="remote">
-      <span v-if="(remote.size ?? 0) > maxUploadBytes">Download limitado a {{ transferMiB }} MiB</span>
-      <span v-else-if="busy === 'save'" role="status">Salvando em Downloads…</span>
-      <button v-else-if="!visual && (busy || preview)" type="button" @click="clear">{{ busy ? 'Cancelar carregamento' : 'Fechar prévia' }}</button>
-      <template v-else>
-        <span v-if="oversized && (remote.kind === 'audio' || remote.kind === 'image')">Prévia limitada a 5 MiB</span>
-        <button v-else-if="remote.kind === 'audio'" type="button" @click="load(false)">Carregar áudio</button>
-        <button type="button" :disabled="!!busy" @click="load(true)">Baixar</button>
-      </template>
-      <span v-if="saved" role="status">Salvo em Downloads: {{ saved }}</span>
-    </template>
     <audio v-if="preview && !visual" :src="preview" controls preload="metadata" @error="error = 'Áudio incompatível com este sistema.'" />
-    <span v-if="error" role="alert">{{ error }}</span>
+    <div class="media">
+      <span>{{ file?.name ?? remote?.name }} <template v-if="file?.size || remote?.size">· {{ Math.ceil((file?.size ?? remote?.size ?? 0) / 1024) }} KiB</template></span>
+      <template v-if="remote">
+        <span v-if="(remote.size ?? 0) > maxUploadBytes">Download limitado a {{ transferMiB }} MiB</span>
+        <span v-else-if="busy === 'save'" role="status">Salvando em Downloads…</span>
+        <button v-else-if="!visual && (busy || preview)" type="button" @click="clear">{{ busy ? 'Cancelar carregamento' : 'Fechar prévia' }}</button>
+        <template v-else>
+          <span v-if="oversized && (remote.kind === 'audio' || remote.kind === 'image')">Prévia limitada a 5 MiB</span>
+          <button v-else-if="remote.kind === 'audio'" type="button" @click="load(false)">Carregar áudio</button>
+          <button type="button" :disabled="!!busy" @click="load(true)">Baixar</button>
+        </template>
+        <span v-if="saved" role="status">Salvo em Downloads: {{ saved }}</span>
+      </template>
+      <span v-if="error" role="alert">{{ error }}</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.media { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .8rem; overflow-wrap: anywhere; min-width: 0; }
+.attachment { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; min-width: 0; max-width: 100%; font-size: .8rem; overflow-wrap: anywhere; }
+.media { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; max-width: 100%; }
 audio { max-width: 100%; }
 .media > button:not(.tile) { background: transparent; color: inherit; text-decoration: underline; border: none; min-height: 2rem; }
 .tile { position: relative; padding: 0; border: 0; border-radius: .5rem; overflow: hidden; background: var(--sac-soft); color: inherit; width: 18rem; max-width: 100%; height: 11rem; }
