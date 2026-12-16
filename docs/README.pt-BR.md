@@ -4,18 +4,20 @@
 
 Cliente não oficial para agentes que usam o Chatwoot no Linux ou macOS, com suporte experimental ao Windows x64. Permite acompanhar a fila, responder a clientes e registrar notas privadas em uma interface própria, feita com Vue 3, Rust e Tauri 2.
 
-**RC10 para testes.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Use uma conta de teste. Em **Detalhes do contato**, clique no lápis ao lado do nome. Enter salva o nome no Chatwoot para todas as conversas do contato; Esc cancela.
+**Use uma conta de teste para experimentar pré-lançamentos.** A interface está em português do Brasil. O alvo de compatibilidade é o Chatwoot 4.20.3. Em **Detalhes do contato**, clique no lápis ao lado do nome. Enter salva o nome no Chatwoot para todas as conversas do contato; Esc cancela.
 
 ## Baixar e abrir
 
-Na [RC10 (v0.1.0-rc.10)](https://github.com/andersonrfsilva/chatwoot-desktop/releases/tag/v0.1.0-rc.10), abra **Assets**. Os pacotes aparecem após a compilação de cada plataforma, iniciada quando a versão é publicada. Se faltar algum, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
+Escolha uma versão na [lista de releases](https://github.com/andersonrfsilva/chatwoot-desktop/releases) e abra **Assets**. Os pacotes são gerados após a publicação da versão. Se faltar o pacote de que você precisa, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
+
+Nos nomes abaixo, `<tag>` é a tag da versão, incluindo o `v` inicial.
 
 | Sistema | Arquivo e instruções |
 | --- | --- |
-| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-v0.1.0-rc.10-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
-| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-v0.1.0-rc.10-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
-| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-v0.1.0-rc.10-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
-| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-v0.1.0-rc.10-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
+| Linux x64 (portátil) | Nas propriedades de `Chatwoot-Desktop-<tag>-linux-x64.AppImage`, permita a execução como programa e abra o arquivo. |
+| Linux x64 (Debian/Ubuntu) | Abra `Chatwoot-Desktop-<tag>-linux-x64.deb` no instalador de pacotes, instale e procure **Chatwoot Desktop** no menu de aplicativos. |
+| macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-<tag>-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
+| Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-<tag>-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
 
 Os pacotes não têm assinatura de distribuição nem notarização da Apple. O sistema pode bloquear a abertura. Confira a origem do arquivo e siga a política de segurança da sua organização. Não há atualização automática por padrão. Consulte [todas as versões](https://github.com/andersonrfsilva/chatwoot-desktop/releases) para atualizar manualmente.
 
@@ -43,7 +45,7 @@ Para mudar de servidor, resolva os envios pendentes, escolha **Sair da conta** e
 - **Reações do WhatsApp:** em caixas API com ponte compatível e `additional_attributes.wa_reactions: 1`, escolha uma reação na mensagem, troque ou remova. A solicitação não confirma o envio. Confira no WhatsApp antes de repetir um pedido sem confirmação. Os agentes do mesmo número compartilham a reação. A exibição depende dos eventos no histórico carregado.
 - **Avatares:** a fila, a conversa e os detalhes exibem a foto do contato quando disponível no servidor do Chatwoot. Se a foto não carregar, aparecem as iniciais.
 - **Suas mensagens:** passe o mouse ou use Tab para acessar **Editar mensagem** ou **Apagar**. A edição copia só o texto. Quando o Chatwoot aceita a nova mensagem, o aplicativo solicita a exclusão da original e dos anexos dela. O canal do destinatário pode manter a cópia.
-- **Anexos:** em **Anexar**, escolha um JPEG, PNG ou PDF. Também é possível gravar áudio. O envio e o download são feitos em blocos, até **40 MiB por arquivo**. O servidor ou canal pode impor um limite menor. As prévias de imagem e áudio aceitam até 5 MiB. O Active Storage precisa servir os arquivos na mesma origem do Chatwoot. O aplicativo recusa redirecionamentos para armazenamento externo.
+- **Anexos:** em **Anexar**, escolha um JPEG, PNG ou PDF. A gravação de áudio para automaticamente após 2 minutos. Você pode revisar uma gravação válida antes de enviá-la. O envio e o download são feitos em blocos, até **40 MiB por arquivo**. O servidor ou canal pode impor um limite menor. As prévias de imagem e áudio aceitam até 5 MiB. O Active Storage precisa servir os arquivos na mesma origem do Chatwoot. O aplicativo recusa redirecionamentos para armazenamento externo.
 - **Vídeos:** se o armazenamento aceitar pedidos HTTP por trechos (Range), é possível assistir a MP4 e WebM acima do limite de download. Se o servidor ignorar Range, ainda é possível assistir a vídeos de até 5 MiB. No Linux, a reprodução de H.264 pode exigir o plugin libav do GStreamer.
 - **Prévias:** imagens JPEG e PNG, figurinhas WebP e vídeos MP4 e WebM carregam automaticamente quando aparecem na conversa. Clique na prévia para ocupar a janela inteira. Use **+** e **−** para ajustar o zoom da imagem ou os controles do player para assistir ao vídeo. Pressione **Esc** para voltar à conversa. A reprodução depende dos codecs do sistema.
 - **Confirmação de envio incerta:** confira o histórico e a entrega antes de tentar novamente. O servidor pode ter recebido a mensagem, e o reenvio pode duplicá-la.
@@ -75,14 +77,14 @@ Em **Alertas desta conta**, deixe **Mostrar prévia do conteúdo na tela** desma
 
 ## Compilar e executar
 
-Instale os [pré-requisitos nativos do Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust estável com suporte à edição 2024, uma versão suportada do Node.js a partir de 22.13 e pnpm 10. No Linux, inclua WebKitGTK 4.1 e suporte a AppIndicator. No macOS, instale as ferramentas do Xcode.
+Instale os [pré-requisitos nativos do Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust estável com suporte à edição 2024, Node.js 24 e pnpm 10. No Linux, inclua WebKitGTK 4.1 e suporte a AppIndicator. No macOS, instale as ferramentas do Xcode.
 
 Na raiz do repositório, instale as dependências e compile o executável local sem gerar um instalador:
 
 ```sh
 pnpm install --frozen-lockfile
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-pnpm tauri build --no-bundle
+pnpm tauri build --no-bundle -- --locked
 ./src-tauri/target/release/chatwoot-desktop
 ```
 
