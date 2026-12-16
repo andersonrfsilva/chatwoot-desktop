@@ -145,6 +145,79 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    fn command_block(source: &str, anchor: &str) -> String {
+        let (_, mut rest) = source.split_once(anchor).unwrap_or_else(|| panic!("missing {anchor}"));
+        let mut block = String::new();
+        loop {
+            let end = rest.find([']', '/']).unwrap_or_else(|| panic!("unclosed {anchor}"));
+            block.push_str(&rest[..end]);
+            rest = &rest[end..];
+            if rest.starts_with(']') { return block; }
+            rest = if let Some(comment) = rest.strip_prefix("//") {
+                comment.split_once('\n').expect("unclosed command block").1
+            } else if let Some(comment) = rest.strip_prefix("/*") {
+                comment.split_once("*/").expect("unclosed command comment").1
+            } else {
+                panic!("unknown entry in {anchor}");
+            };
+            block.push(' ');
+        }
+    }
+
+    fn valid_command(name: &str) -> bool {
+        name.starts_with(|c: char| c.is_ascii_lowercase()) &&
+            name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    }
+
+    fn command_names<'a>(label: &str, names: impl IntoIterator<Item = &'a str>) -> Result<BTreeSet<&'a str>, String> {
+        let mut result = BTreeSet::new();
+        for name in names {
+            if !valid_command(name) {
+                return Err(format!("{label}: invalid name {name:?}"));
+            }
+            if !result.insert(name) {
+                return Err(format!("{label}: duplicate name {name}"));
+            }
+        }
+        if result.is_empty() { return Err(format!("{label}: no commands")); }
+        Ok(result)
+    }
+
+    #[test]
+    fn ipc_command_parity() {
+        let build = command_block(include_str!("../build.rs"), ".commands(&[");
+        let handler = command_block(include_str!("lib.rs"), ".invoke_handler(tauri::generate_handler![");
+        let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let manifest = command_names("build.rs", build.trim().split_terminator(',').map(|entry| {
+            let entry = entry.trim();
+            entry.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or("")
+        })).unwrap();
+        let entries = handler.trim().split_terminator(',').map(str::trim);
+        let mut commands = Vec::new();
+        for entry in entries {
+            assert!(entry.split("::").all(valid_command), "invalid handler path: {entry:?}");
+            commands.push(entry.rsplit("::").next().unwrap());
+        }
+        let allowed: Vec<_> = capability["permissions"].as_array().expect("missing permissions").iter()
+            .map(|entry| entry.as_str().expect("non-string permission"))
+            .filter_map(|entry| entry.strip_prefix("allow-"))
+            .map(|name| name.replace('-', "_"))
+            .collect();
+        for (label, commands) in [
+            ("generate_handler", command_names("generate_handler", commands).unwrap()),
+            ("capability", command_names("capability", allowed.iter().map(String::as_str)).unwrap()),
+        ] {
+            assert_eq!(manifest, commands, "{label}: missing {:?}, extra {:?}",
+                manifest.difference(&commands), commands.difference(&manifest));
+        }
+    }
+
+    #[test]
+    fn ipc_command_parity_rejects_duplicate_fixture() {
+        assert_eq!(command_names("fixture", ["open", "open"]).unwrap_err(), "fixture: duplicate name open");
+    }
 
     #[test]
     fn navigation_rejects_external_and_wrong_mode() {

@@ -7,7 +7,7 @@ import fixture from './fixtures/conversations.json'
 const native = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ ...native, Channel: class { constructor(public onmessage: unknown) {} } }))
 const scopes: ReturnType<typeof effectScope>[] = []
-afterEach(() => { scopes.splice(0).forEach(scope => scope.stop()); vi.restoreAllMocks(); native.invoke.mockReset() })
+afterEach(() => { scopes.splice(0).forEach(scope => scope.stop()); vi.restoreAllMocks(); native.invoke.mockReset(); vi.useRealTimers() })
 
 function row(id: number, inboxId = 3): Row {
   return { id, inboxId, name: `Contato sintético ${id}`, preview: '', unread: 2, createdAt: 10, status: 'open', canReply: true, contactId: id + 100, labels: [] }
@@ -181,6 +181,7 @@ test('histórico sob demanda descarta retorno da conversa substituída durante b
 })
 
 test('não marca leitura minimizada ou longe da ponta; aplica a contagem do servidor', async () => {
+  vi.useFakeTimers()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
   let marks = 0
@@ -200,7 +201,8 @@ test('não marca leitura minimizada ou longe da ponta; aplica a contagem do serv
   const { desk, event } = mount()
   event()
   desk.select(41)
-  await vi.waitFor(() => expect(desk.messages.value).toHaveLength(1))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(desk.messages.value).toHaveLength(1)
   desk.setAtTail(true)
   await nextTick()
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'mark_seen')).toBe(false)
@@ -210,16 +212,19 @@ test('não marca leitura minimizada ou longe da ponta; aplica a contagem do serv
   await nextTick()
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'mark_seen')).toBe(false)
   desk.setAtTail(true)
-  await vi.waitFor(() => expect(marks).toBe(1))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(marks).toBe(1)
   await desk.refresh()
-  await vi.waitFor(() => expect(marks).toBe(2))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(marks).toBe(2)
   expect(desk.threadError.value).toBeNull()
   expect(desk.canSend.value).toBe(true)
   expect(desk.rows.value[0].unread).toBe(2)
   window.dispatchEvent(new Event('blur'))
   await nextTick()
   window.dispatchEvent(new Event('focus'))
-  await vi.waitFor(() => expect(desk.rows.value[0].unread).toBe(1))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(desk.rows.value[0].unread).toBe(1)
   await desk.refresh()
   expect(marks).toBe(3)
 })

@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp, type App as VueApp } from 'vue'
 import App from '../src/App.vue'
 import DesktopDesk from '../src/chat/DesktopDesk.vue'
@@ -25,7 +25,7 @@ const pick = <T extends HTMLElement = HTMLElement>(selector: string) => document
 const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.trim() === text || node.getAttribute('aria-label') === text)!
 const queueRows = () => [...document.querySelectorAll<HTMLButtonElement>('.sac-row')]
 const draft = () => pick<HTMLTextAreaElement>('#sac-draft')
-const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+const settle = () => vi.advanceTimersByTimeAsync(0)
 function type(text: string) { draft().value = text; draft().dispatchEvent(new Event('input', { bubbles: true })) }
 function cable(event: Omit<CableEvent, 'generation'>, generation = 1) { channels.get(generation)!.onmessage({ ...event, generation }) }
 
@@ -58,10 +58,12 @@ async function mount(realApp = false) {
   app = realApp ? createApp(App) : createApp(DesktopDesk, { session, visible: true, revalidate: vi.fn() })
   app.mount(host)
   await settle()
+  expect(channels.has(1)).toBe(true)
   cable({ kind: 'online' })
   await settle()
 }
 
+beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => {
   app?.unmount()
   app = undefined
@@ -69,6 +71,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   native.invoke.mockReset()
+  vi.useRealTimers()
 })
 
 test('fonte muda na hora, respeita limites, persiste e volta ao padrão', async () => {
@@ -464,7 +467,8 @@ test('o envio e a atualização do histórico mantêm a mesma prévia sem baixar
   expect(posted).toBe(true)
   const previous = calls('conversation_messages').length
   cable({ kind: 'refresh', conversationId: 41 })
-  await vi.waitFor(() => expect(calls('conversation_messages').length).toBeGreaterThan(previous))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(calls('conversation_messages').length).toBeGreaterThan(previous)
   await settle()
   expect(pick('.sac-thread img')).toBe(photo)
   expect(revokeObjectURL).not.toHaveBeenCalled()
