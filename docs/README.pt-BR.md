@@ -77,7 +77,7 @@ Em **Alertas desta conta**, deixe **Mostrar prévia do conteúdo na tela** desma
 
 ## Compilar e executar
 
-Instale os [pré-requisitos nativos do Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust estável com suporte à edição 2024, Node.js 24 e pnpm 10. No Linux, inclua WebKitGTK 4.1 e suporte a AppIndicator. No macOS, instale as ferramentas do Xcode.
+Instale os [pré-requisitos nativos do Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust estável com suporte à edição 2024, Node.js 24 ou LTS mais recente e pnpm 10. No Linux, inclua WebKitGTK 4.1 e suporte a AppIndicator. No macOS, instale as ferramentas do Xcode.
 
 Na raiz do repositório, instale as dependências e compile o executável local sem gerar um instalador:
 

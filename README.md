@@ -77,7 +77,7 @@ Under **Alertas desta conta** (account alerts), leave **Mostrar prévia do conte
 
 ## Build and run
 
-Install the [Tauri 2 native prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust with edition 2024 support, Node.js 24 and pnpm 10. On Linux, include WebKitGTK 4.1 and AppIndicator support. On macOS, install the Xcode command line tools. On Windows x64, use Rust MSVC, Visual Studio Build Tools with **Desktop development with C++**, and the Microsoft Edge WebView2 Runtime.
+Install the [Tauri 2 native prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust with edition 2024 support, Node.js 24 or a newer LTS and pnpm 10. On Linux, include WebKitGTK 4.1 and AppIndicator support. On macOS, install the Xcode command line tools. On Windows x64, use Rust MSVC, Visual Studio Build Tools with **Desktop development with C++**, and the Microsoft Edge WebView2 Runtime.
 
 From the repository root, install dependencies and build a local executable without an installer:
 
