@@ -6,14 +6,36 @@ export const deletedText = 'Mensagem apagada'
 const statusOrder: Record<string, number> = { sent: 0, failed: 1, delivered: 2, read: 3 }
 const order = (a: Msg, b: Msg) => a.createdAt - b.createdAt || a.id - b.id
 
-export async function walkAfter(cursor: number, read: (after: number) => Promise<Msg[]>, apply: (batch: Msg[], cursor: number) => void, current: () => boolean) {
+// Chatwoot selects pages by date but filters these bounds by ID. Its finder
+// selects unique message rows (attachments and senders are preloaded).
+export async function walkAfter(cursor: number, read: (after: number, before?: number) => Promise<Msg[]>, apply: (batch: Msg[], cursor: number) => void, current: () => boolean) {
+  async function cover(lo: number, hi: number): Promise<boolean> {
+    if (!current()) return false
+    const batch = await read(lo, hi)
+    if (!current() || batch.some(msg => msg.id < lo || msg.id >= hi)) return false
+    if (batch.length >= 1000) {
+      const mid = lo + Math.floor((hi - lo) / 2)
+      return mid > lo && await cover(lo, mid) && await cover(mid, hi)
+    }
+    if (batch.length) apply(batch, batch.reduce((max, msg) => Math.max(max, msg.id), lo))
+    return current()
+  }
+
   while (current()) {
     const batch = await read(cursor)
     if (!current()) return false
     if (!batch.length) return true
     const next = batch.reduce((max, msg) => Math.max(max, msg.id), cursor)
     if (next === cursor) return false
-    apply(batch, next)
+    if (batch.length >= 100) {
+      // Prove both bounds: a known singleton with other known rows on either side.
+      const probe = batch.reduce((max, msg) => msg.id < next ? Math.max(max, msg.id) : max, cursor)
+      if (probe <= cursor) return false
+      const singleton = await read(probe, probe + 1)
+      if (!current() || singleton.length !== 1 || singleton[0].id !== probe) return false
+      if (!await cover(cursor + 1, next) || !current()) return false
+      apply(batch.filter(msg => msg.id === next), next)
+    } else apply(batch, next)
     cursor = next
   }
   return false

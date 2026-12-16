@@ -117,6 +117,9 @@ fn cursor(before: Option<u64>, after: Option<u64>) -> Result<Vec<(&'static str, 
         (None, None) => Ok(vec![]),
         (Some(id), None) if valid_id(id) => Ok(vec![("before", id.to_string())]),
         (None, Some(id)) if id == 0 || valid_id(id) => Ok(vec![("after", id.to_string())]),
+        // Chatwoot clamps between bounds to a signed 32-bit message ID.
+        (Some(hi), Some(lo)) if lo > 0 && lo < hi && hi <= 2_147_483_647 =>
+            Ok(vec![("after", lo.to_string()), ("before", hi.to_string())]),
         _ => Err("failed"),
     }
 }
@@ -320,7 +323,10 @@ mod tests {
 
     #[test]
     fn messages_reject_double_cursor_and_normalize_overlapping_history() {
-        assert_eq!(cursor(Some(10), Some(5)), Err("failed"));
+        assert_eq!(cursor(Some(10), Some(5)).unwrap(), vec![("after", "5".into()), ("before", "10".into())]);
+        assert_eq!(cursor(Some(5), Some(5)), Err("failed"));
+        assert_eq!(cursor(Some(4), Some(5)), Err("failed"));
+        assert_eq!(cursor(Some(2_147_483_648), Some(5)), Err("failed"));
         assert_eq!(cursor(None, Some(0)).unwrap(), vec![("after", "0".into())]);
         assert_eq!(cursor(Some(0), None), Err("failed"));
         assert_eq!(cursor(Some(10), Some(0)), Err("failed"));

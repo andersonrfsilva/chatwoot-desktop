@@ -312,9 +312,10 @@ export function useDesk(session: Session, revalidate: () => void) {
       let scanned = thread.cursor ?? 0
       const missing = new Set(initial || replace ? [] : messages.value.map(msg => msg.id))
       const covered = (batch: Msg[]) => { for (const msg of batch) missing.delete(msg.id) }
+      const walkSnapshot = thread.revision
       const complete = thread.cursor === null || await walkAfter(thread.cursor,
-        after => readPage(id, null, after, current), (batch, cursor) => {
-          thread.merge(batch, 'newer')
+        (after, before) => readPage(id, before ?? null, after, current), (batch, cursor) => {
+          thread.merge(batch, 'newer', walkSnapshot)
           covered(batch)
           scanned = cursor
           // A scrolled window can discard new rows. Keep its durable frontier unchanged.
@@ -478,7 +479,7 @@ export function useDesk(session: Session, revalidate: () => void) {
         if (!current()) continue
         let scanned = cursor ?? 0
         const complete = cursor == null || await walkAfter(cursor,
-          after => readPage(id, null, after, current), (batch, next) => {
+          (after, before) => readPage(id, before ?? null, after, current), (batch, next) => {
             apply(batch)
             scanned = next
           }, current) && latest.every(msg => msg.id <= scanned)

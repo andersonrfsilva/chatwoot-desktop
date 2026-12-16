@@ -83,6 +83,100 @@ test('queda só do socket: retoma na segunda página, rejeita cursor repetido e 
   expect(desk.canSend.value).toBe(true)
 })
 
+function historyPage(history: Msg[], { after, before }: Args) {
+  if (after !== null && before !== null) return history.filter(m => m.id >= after && m.id < before).slice(0, 1000)
+  if (after !== null) return history.filter(m => m.id > after).slice(0, 100)
+  return history.filter(m => before === null || m.id < before).slice(-20)
+}
+
+const unorderedHistory = Array.from({ length: 125 }, (_, i) =>
+  msg(i === 104 ? 6 : i === 0 ? 2000 : 10 + i * 3, { createdAt: i + 6 }))
+
+test('ordem por data diverge do ID: reconexão inclui a lacuna antes do checkpoint', async () => {
+  const initial = msg(5)
+  let recovering = false
+  const persisted: number[] = []
+  const { desk, emit } = await open((cmd, args) => {
+    if (cmd === 'checkpoint') {
+      if (recovering && !desk.messages.value.some(m => m.id === 6)) persisted.push(args.cursor)
+      return null
+    }
+    if (cmd === 'conversation_messages') return historyPage(recovering ? [initial, ...unorderedHistory] : [initial], args)
+  })
+  recovering = true
+  emit('offline')
+  emit('online')
+  await vi.waitFor(() => expect(desk.canSend.value).toBe(true))
+  expect(desk.messages.value.map(m => m.id)).toEqual([initial, ...unorderedHistory].map(m => m.id))
+  expect(persisted.every(id => id < 6)).toBe(true)
+  expect(calls('checkpoint').at(-1)?.cursor).toBe(2000)
+})
+
+test.each(['after', 'before'] as const)('lote de 100: não avança se servidor ignora %s', async ignored => {
+  let recovering = false
+  const history = [msg(5), ...unorderedHistory.slice(0, 100)]
+  const { desk } = await open((cmd, args) => {
+    if (cmd !== 'conversation_messages') return
+    const bounds = args.after !== null && args.before !== null ? { ...args, [ignored]: null } : args
+    return historyPage(recovering ? history : history.slice(0, 1), bounds)
+  })
+  recovering = true
+  await desk.refresh()
+  expect(desk.canSend.value).toBe(false)
+  expect(desk.threadError.value).toBe('failed')
+  expect(calls('checkpoint').map(a => a.cursor)).toEqual([5])
+})
+
+test.each(['falha', 'troca de visita'])('intervalo truncado mantém só a fronteira comprovada após %s', async interruption => {
+  const history = [msg(5), msg(5000, { createdAt: 6 }), msg(6, { createdAt: 7 }),
+    ...Array.from({ length: 1000 }, (_, i) => msg(3000 + i))]
+  let recovering = false
+  let resolve!: (batch: Msg[]) => void
+  const slow = new Promise<Msg[]>(yes => { resolve = yes })
+  const { desk } = await open((cmd, args) => {
+    if (cmd !== 'conversation_messages') return
+    if (args.conversationId === 42) return [msg(8, { conversationId: 42 })]
+    if (args.before === 5000 && args.after === 2503) {
+      return interruption === 'falha' ? Promise.reject('failed') : slow
+    }
+    return historyPage(recovering ? history : history.slice(0, 1), args)
+  })
+  recovering = true
+  const work = desk.refresh()
+  if (interruption === 'troca de visita') {
+    await vi.waitFor(() => expect(calls('conversation_messages').at(-1)).toMatchObject({ after: 2503, before: 5000 }))
+    desk.select(42)
+    resolve(history.slice(-1000))
+  }
+  await work
+  const checkpoints = calls('checkpoint').filter(a => a.conversationId === 41)
+  expect(checkpoints.map(a => a.cursor)).toEqual([5, 6])
+  if (interruption === 'falha') {
+    expect(desk.threadError.value).toBe('failed')
+    expect(desk.messages.value.map(m => m.id)).toEqual([5, 6])
+    expect(desk.canSend.value).toBe(false)
+  } else {
+    await vi.waitFor(() => expect(desk.messages.value.map(m => m.id)).toEqual([8]))
+  }
+})
+
+test('reconcilia do zero quando a primeira página por data omite o eco', async () => {
+  let history: Msg[] = []
+  const { desk } = await open((cmd, args) => {
+    if (cmd === 'conversation_messages') return historyPage(history, args)
+    if (cmd === 'send_message') {
+      history = unorderedHistory.map(m => m.id === 6 ? { ...m, echoId: args.echoId } : m)
+      return Promise.reject('uncertain')
+    }
+  })
+  expect(desk.send('Resposta', false)).toBe(true)
+  await vi.waitFor(() => expect(desk.pending.value).toHaveLength(0))
+  expect(calls('conversation_messages')).toContainEqual(expect.objectContaining({ after: 0, before: null }))
+  expect(calls('checkpoint').some(a => a.cursor === 0)).toBe(false)
+  expect(hasPendingSend()).toBe(false)
+  expect(calls('send_message')).toHaveLength(1)
+})
+
 test('retomada e rede não duplicam assinatura; só após confirmação atualiza fila, avisos e leitura', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
