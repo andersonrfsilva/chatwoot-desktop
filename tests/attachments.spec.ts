@@ -68,6 +68,57 @@ it('recusa seleção múltipla e invalida leitura e seletor ao mudar de conversa
   expect(ipc).not.toHaveBeenCalled()
 })
 
+const syncBlock = 'Aguarde a sincronização do histórico.'
+
+it('mantém o anexo durante a sincronização e limpa a prévia ao trocar de conversa', async () => {
+  const props = mount()
+  const submit = document.querySelector<HTMLButtonElement>('[type=submit]')!
+  pick(pdf())
+  await vi.waitFor(() => expect(document.body.textContent).toContain('manual.pdf'))
+  props.blocked = syncBlock
+  await nextTick()
+  expect(document.body.textContent).toContain('manual.pdf')
+  expect(submit.disabled).toBe(true)
+  props.blocked = ''
+  await nextTick()
+  expect(document.body.textContent).toContain('manual.pdf')
+  expect(submit.disabled).toBe(false)
+  props.conversationId++
+  await nextTick()
+  expect(document.body.textContent).not.toContain('manual.pdf')
+  expect(submit.disabled).toBe(true)
+})
+
+it.each([true, false])('preserva a preparação durante a sincronização (desbloqueia antes de terminar: %s)', async unlockEarly => {
+  const props = mount()
+  const chunk = deferred<null>()
+  ipc.mockResolvedValueOnce('sync').mockReturnValueOnce(chunk.promise).mockResolvedValueOnce(null)
+  pick(pdf())
+  await vi.waitFor(() => expect(button('Remover anexo')).toBeTruthy())
+  send()
+  await vi.waitFor(() => expect(ipc.mock.calls[1]?.[0]).toBe('upload_chunk'))
+  props.blocked = syncBlock
+  await nextTick()
+  if (unlockEarly) {
+    props.blocked = ''
+    await nextTick()
+  }
+  chunk.resolve(null)
+  if (unlockEarly) {
+    await vi.waitFor(() => expect(props.submit).toHaveBeenCalledExactlyOnceWith(11, 'reply', 'sync', quote.id))
+    expect(ipc).toHaveBeenCalledTimes(2)
+  } else {
+    await vi.waitFor(() => expect(button('Remover anexo')).toBeTruthy())
+    expect(ipc).toHaveBeenNthCalledWith(3, 'cancel_upload', { uploadId: 'sync' })
+    expect(document.body.textContent).toContain('manual.pdf')
+    props.blocked = ''
+    await nextTick()
+    expect(document.body.textContent).toContain('manual.pdf')
+    expect(props.submit).not.toHaveBeenCalled()
+    expect(ipc).toHaveBeenCalledTimes(3)
+  }
+})
+
 it('descarta envio parcial e exige ação para tentar novamente, sempre como nota sem citação', async () => {
   const props = mount()
   props.mode = 'note'

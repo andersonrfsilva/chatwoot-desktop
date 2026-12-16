@@ -43,7 +43,7 @@ function reset() {
   checking.value = recording.value = quick.value = searching.value = emoji.value = false
   search.value = mediaError.value = ''
 }
-watch([() => props.generation, () => props.conversationId, () => props.mode, restricted, locked], reset)
+watch([() => props.generation, () => props.conversationId, () => props.mode, restricted], reset)
 onBeforeUnmount(() => { disposed = true; reset() })
 
 function failed(reason: unknown, message: string) {
