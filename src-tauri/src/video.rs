@@ -1,11 +1,15 @@
 use super::{Result, storage_get};
+use crate::session::VideoScope;
 use reqwest::{Client, StatusCode, Url, header::{CONTENT_RANGE, CONTENT_TYPE}};
 
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 use tauri::{Manager, State, Webview};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}, task::JoinSet, time::timeout};
 
 const BLOCK: u64 = 1024 * 1024;
+const ADMISSION_LIMIT: usize = 4;
+const STREAM_LIMIT: usize = 4;
+const HEADER_TIMEOUT: Duration = Duration::from_millis(500);
 
 fn bounds(header: &str, size: u64) -> Option<(u64, u64)> {
     let (start, end) = header.strip_prefix("bytes=")?.split_once('-')?;
@@ -79,13 +83,22 @@ impl Drop for Stream {
 #[tauri::command]
 pub(crate) async fn open_video(webview: Webview, state: State<'_, crate::session::Sessions>, generation: u64,
     conversation_id: u64, message_id: u64, attachment_id: u64) -> Result<(u32, String)> {
-    let mut scope = state.alert_scope(generation).await.map_err(|_| "stale")?;
-    let url = super::attachment_url(&state, generation, conversation_id, message_id, attachment_id, None).await?;
-    let source = tokio::select! {
-        _ = scope.changed() => return Err("stale"),
-        source = Source::open(state.storage_client()?, url) => source?,
+    let mut scope = state.video_scope(generation, conversation_id).await?;
+    let url = tokio::select! {
+        biased;
+        _ = scope.cancelled() => return Err("stale"),
+        result = super::attachment_url(&state, generation, conversation_id, message_id, attachment_id, None) => result?,
     };
-    serve(webview, source, scope).await
+    let (source, listener) = tokio::select! {
+        biased;
+        _ = scope.cancelled() => return Err("stale"),
+        result = async {
+            let source = Source::open(state.storage_client()?, url).await?;
+            let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "failed")?;
+            Ok::<_, &'static str>((source, listener))
+        } => result?,
+    };
+    serve(webview, source, listener, scope)
 }
 
 #[tauri::command]
@@ -93,69 +106,245 @@ pub(crate) fn close_video(webview: Webview, rid: u32) {
     let _ = webview.resources_table().take::<Stream>(rid);
 }
 
-async fn serve(webview: Webview, source: Source, mut scope: tokio::sync::watch::Receiver<()>) -> Result<(u32, String)> {
-    let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "failed")?;
+fn serve(webview: Webview, source: Source, listener: TcpListener, scope: VideoScope) -> Result<(u32, String)> {
     let host = listener.local_addr().map_err(|_| "failed")?.to_string();
     let path = format!("/{}", uuid::Uuid::new_v4());
     let url = format!("http://{host}{path}");
+    let size = source.size;
     let source = Arc::new(source);
-    let task = tokio::spawn(async move {
-        let mut requests = JoinSet::new();
-        loop {
-            tokio::select! {
-                biased;
-                _ = scope.changed() => break,
-                Some(_) = requests.join_next(), if !requests.is_empty() => (),
-                incoming = listener.accept(), if requests.len() < 4 => {
-                    let Ok((socket, _)) = incoming else { break };
-                    let (source, host, path) = (source.clone(), host.clone(), path.clone());
-                    requests.spawn(async move { let _ = respond(socket, &source, &host, &path).await; });
-                }
-            }
-        }
-    });
-    Ok((webview.resources_table().add(Stream(task)), url))
+    let mut resources = webview.resources_table();
+    let mut worker_scope = scope.clone();
+    scope.publish(|| {
+        let task = tokio::spawn(async move {
+            listen(listener, host.into(), path.into(), size, worker_scope.cancelled(), move |socket, request| {
+                let source = source.clone();
+                async move { let _ = respond(socket, &source, request).await; }
+            }).await;
+        });
+        (resources.add(Stream(task)), url)
+    })
 }
 
-async fn respond(mut socket: TcpStream, source: &Source, host: &str, path: &str) -> std::io::Result<()> {
-    let mut buf = [0; 8192];
-    let mut used = 0;
+async fn listen<F: Future<Output = ()> + Send + 'static>(
+    listener: TcpListener, host: Arc<str>, path: Arc<str>, size: u64,
+    cancelled: impl Future<Output = ()>, respond: impl Fn(TcpStream, VideoRequest) -> F,
+) {
+    tokio::pin!(cancelled);
+    let mut admission = JoinSet::new();
+    let mut streams = JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut cancelled => break,
+            Some(_) = streams.join_next(), if !streams.is_empty() => (),
+            Some(request) = admission.join_next(), if !admission.is_empty() => {
+                if let Ok(Some((socket, request))) = request && streams.len() < STREAM_LIMIT {
+                    streams.spawn(respond(socket, request));
+                }
+            }
+            incoming = listener.accept(), if admission.len() < ADMISSION_LIMIT => {
+                let Ok((socket, _)) = incoming else { break };
+                admission.spawn(admit(socket, host.clone(), path.clone(), size));
+            }
+        }
+    }
+}
+
+struct VideoRequest {
+    head: bool,
+    preview: bool,
+    range: Option<(u64, u64)>,
+}
+
+enum HeaderResult {
+    Valid(VideoRequest),
+    InvalidRange,
+}
+
+fn parse_headers(buf: &[u8], host: &str, path: &str, size: u64) -> Option<HeaderResult> {
     let mut headers = [httparse::EMPTY_HEADER; 48];
     let mut request = httparse::Request::new(&mut headers);
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let n = socket.read(&mut buf[used..]).await?;
-            if n == 0 { return Err(std::io::ErrorKind::UnexpectedEof.into()); }
-            used += n;
-            if buf[..used].windows(4).any(|w| w == b"\r\n\r\n") { return Ok::<_, std::io::Error>(()); }
-        }
-    }).await??;
-    if !matches!(request.parse(&buf[..used]), Ok(httparse::Status::Complete(_)))
-        || !matches!(request.method, Some("GET" | "HEAD")) { return Ok(()); }
+    if !matches!(request.parse(buf), Ok(httparse::Status::Complete(_)))
+        || !matches!(request.method, Some("GET" | "HEAD")) { return None; }
     let preview = request.path.and_then(|p| p.strip_suffix("?preview")) == Some(path);
-    if !preview && request.path != Some(path) { return Ok(()); }
+    if !preview && request.path != Some(path) { return None; }
     let header = |name: &str| request.headers.iter().find(|h| h.name.eq_ignore_ascii_case(name)).map(|h| h.value);
-    if header("Host") != Some(host.as_bytes()) { return Ok(()); }
-    let size = source.size;
-    let (status, mut start, end) = if let Some(range) = header("Range") {
-        let Some((start, end)) = std::str::from_utf8(range).ok().and_then(|s| bounds(s, size)) else {
-            return socket.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+    if header("Host") != Some(host.as_bytes()) { return None; }
+    let range = if let Some(range) = header("Range") {
+        let Some(bounds) = std::str::from_utf8(range).ok().and_then(|s| bounds(s, size)) else {
+            return Some(HeaderResult::InvalidRange);
         };
+        Some(bounds)
+    } else { None };
+    Some(HeaderResult::Valid(VideoRequest { head: request.method == Some("HEAD"), preview, range }))
+}
+
+async fn admit(mut socket: TcpStream, host: Arc<str>, path: Arc<str>, size: u64) -> Option<(TcpStream, VideoRequest)> {
+    timeout(HEADER_TIMEOUT, async {
+        let mut buf = [0; 8192];
+        let mut used: usize = 0;
+        loop {
+            let n = socket.read(&mut buf[used..]).await.ok()?;
+            if n == 0 { return None; }
+            let search_from = used.saturating_sub(3);
+            used += n;
+            if buf[search_from..used].windows(4).any(|w| w == b"\r\n\r\n") { break; }
+        }
+        match parse_headers(&buf[..used], &host, &path, size)? {
+            HeaderResult::Valid(request) => Some((socket, request)),
+            HeaderResult::InvalidRange => {
+                let _ = socket.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+                None
+            }
+        }
+    }).await.ok().flatten()
+}
+
+async fn respond(mut socket: TcpStream, source: &Source, request: VideoRequest) -> std::io::Result<()> {
+    let size = source.size;
+    let (status, mut start, end) = if let Some((start, end)) = request.range {
         (format!("206 Partial Content\r\nContent-Range: bytes {start}-{end}/{size}"), start, end)
     } else {
         ("200 OK".into(), 0, size - 1)
     };
     socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", source.mime, end - start + 1).as_bytes()).await?;
-    if request.method == Some("HEAD") { return Ok(()); }
+    if request.head { return Ok(()); }
     while start <= end {
-        let last = if preview { end.min(start.saturating_add(256 * 1024 - 1)) } else { end };
+        let last = if request.preview { end.min(start.saturating_add(256 * 1024 - 1)) } else { end };
         let bytes = source.read(start, last).await.map_err(std::io::Error::other)?;
         timeout(Duration::from_secs(30), socket.write_all(&bytes)).await??;
         start += bytes.len() as u64;
         // Give the thumbnail decoder time to seek to the MP4 index or release its connection.
-        if preview && start <= end && timeout(Duration::from_millis(250), socket.read_u8()).await.is_ok() { break; }
+        if request.preview && start <= end && timeout(Duration::from_millis(250), socket.read_u8()).await.is_ok() { break; }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATH: &str = "/synthetic-video";
+    const WAIT: Duration = Duration::from_secs(2);
+
+    async fn send(addr: std::net::SocketAddr, request: &str) -> TcpStream {
+        let mut socket = TcpStream::connect(addr).await.unwrap();
+        socket.write_all(request.as_bytes()).await.unwrap();
+        socket
+    }
+
+    async fn receive(socket: &mut TcpStream) -> String {
+        let mut bytes = Vec::new();
+        match timeout(WAIT, socket.read_to_end(&mut bytes)).await.unwrap() {
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => (),
+            Err(error) => panic!("{error}"),
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn media_video_http_headers() {
+        timeout(WAIT, async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (cancel, stop) = tokio::sync::oneshot::channel();
+            let source = Arc::new(Source {
+                client: Client::new(), url: "http://127.0.0.1:0".parse().unwrap(), mime: "video/mp4", size: 10,
+            });
+            let server = tokio::spawn(listen(listener, addr.to_string().into(), PATH.into(), source.size,
+                async { let _ = stop.await; }, move |socket, request| {
+                    let source = source.clone();
+                    async move { respond(socket, &source, request).await.unwrap(); }
+                }));
+
+            let mut socket = send(addr, &format!("HEAD {PATH} HTTP/1.1\r\nHost: {addr}\r\n\r\n")).await;
+            let response = receive(&mut socket).await;
+            assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+            assert!(response.contains("Content-Length: 10\r\n"));
+            assert_eq!(response.split_once("\r\n\r\n").unwrap().1, "");
+
+            for (range, status, content_range) in [
+                ("bytes=2-3", "206 Partial Content", "bytes 2-3/10"),
+                ("bytes=99-", "416 Range Not Satisfiable", "bytes */10"),
+            ] {
+                let mut socket = send(addr, &format!("HEAD {PATH}?preview HTTP/1.1\r\nHost: {addr}\r\nRange: {range}\r\n\r\n")).await;
+                let response = receive(&mut socket).await;
+                assert!(response.starts_with(&format!("HTTP/1.1 {status}\r\n")));
+                assert!(response.contains(&format!("Content-Range: {content_range}\r\n")));
+                assert_eq!(response.split_once("\r\n\r\n").unwrap().1, "");
+            }
+
+            let request = format!("HEAD {PATH} HTTP/1.1\r\nHost: {addr}\r\n");
+            for invalid in [
+                format!("HEAD /wrong HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+                format!("HEAD {PATH} HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+                format!("{request}{}\r\n", "X: y\r\n".repeat(48)),
+                format!("{request}X: {}\r\n\r\n", "y".repeat(8192)),
+            ] {
+                let mut socket = send(addr, &invalid).await;
+                assert!(receive(&mut socket).await.is_empty());
+            }
+
+            cancel.send(()).unwrap();
+            server.await.unwrap();
+        }).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn media_video_incomplete_headers_expire() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = send(addr, &format!("HEAD {PATH} HTTP/1.1\r\nHost: {addr}\r\n")).await;
+        let (socket, _) = listener.accept().await.unwrap();
+        socket.readable().await.unwrap();
+        let request = admit(socket, addr.to_string().into(), PATH.into(), 10);
+        tokio::pin!(request);
+        assert!(futures_util::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(300)).await;
+        client.write_all(b"X-Trickle: unfinished").await.unwrap();
+        assert!(futures_util::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(200)).await;
+        assert!(matches!(futures_util::poll!(&mut request), std::task::Poll::Ready(None)));
+        assert!(receive(&mut client).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn media_video_admission_does_not_use_stream_slots_and_cancel_closes_both() {
+        timeout(WAIT, async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (cancel, stop) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(listen(listener, addr.to_string().into(), PATH.into(), 10,
+                async { let _ = stop.await; }, |mut socket, _| async move {
+                    socket.write_all(b"active").await.unwrap();
+                    let _ = socket.read_u8().await;
+                }));
+            let partial = format!("HEAD {PATH} HTTP/1.1\r\nHost: {addr}\r\n");
+            let mut pending = Vec::new();
+            for _ in 0..3 { pending.push(send(addr, &partial).await); }
+            let complete = partial + "\r\n";
+            let mut active = Vec::new();
+            for _ in 0..4 {
+                let mut socket = send(addr, &complete).await;
+                let mut ready = [0; 6];
+                socket.read_exact(&mut ready).await.unwrap();
+                assert_eq!(&ready, b"active");
+                active.push(socket);
+            }
+            let mut overflow = send(addr, &complete).await;
+            assert!(receive(&mut overflow).await.is_empty());
+            for socket in &pending {
+                assert_eq!(socket.try_read(&mut [0]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+            }
+            cancel.send(()).unwrap();
+            server.await.unwrap();
+            for socket in pending.iter_mut().chain(&mut active) {
+                assert!(receive(socket).await.is_empty());
+            }
+            assert!(TcpStream::connect(addr).await.is_err());
+        }).await.unwrap();
+    }
 }
 
 #[test]

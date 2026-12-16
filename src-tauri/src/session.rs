@@ -2,7 +2,7 @@ use crate::{http::{Credentials, Http, INVALID, Reply, Route}, vault::Vault};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{collections::HashMap, sync::{Arc, Weak, atomic::{AtomicBool, Ordering}}};
 use tokio::sync::{Mutex, MutexGuard, watch};
 
 const STALE: &str = "A sessão mudou. Repita a ação na sessão atual.";
@@ -90,6 +90,7 @@ struct State {
     queue: Option<(u64, watch::Sender<()>)>,
     upload: Option<crate::media::Upload>,
     avatars: crate::avatar::Registry,
+    videos: HashMap<(u64, u64), Weak<watch::Sender<()>>>,
 }
 
 impl State {
@@ -127,6 +128,31 @@ impl State {
 
 fn check_canceled(cancel: &watch::Receiver<()>) -> Result<()> {
     if cancel.has_changed().unwrap_or(true) { Err(CANCELED) } else { Ok(()) }
+}
+
+#[derive(Clone)]
+pub(crate) struct VideoScope {
+    session: watch::Receiver<()>,
+    conversation: watch::Receiver<()>,
+    _sender: Arc<watch::Sender<()>>,
+}
+
+impl VideoScope {
+    pub(crate) fn publish<T>(&self, publish: impl FnOnce() -> T) -> Result<T> {
+        // Keep both cancellations ordered with RID publication.
+        let session = self.session.borrow();
+        let conversation = self.conversation.borrow();
+        if session.has_changed() || conversation.has_changed() { return Err("stale"); }
+        Ok(publish())
+    }
+
+    pub(crate) async fn cancelled(&mut self) {
+        tokio::select! {
+            biased;
+            _ = self.session.changed() => (),
+            _ = self.conversation.changed() => (),
+        }
+    }
 }
 
 #[path = "cache.rs"]
@@ -215,6 +241,21 @@ impl Sessions {
         let active = state.active.as_ref().ok_or(STALE)?;
         let reply = self.send(cancel, Route::Profile, Some(&active.credentials), None).await?;
         self.apply_profile(state, cancel, reply).await
+    }
+
+    pub(crate) async fn video_scope(&self, generation: u64, conversation_id: u64) -> Result<VideoScope> {
+        let session = self.scope.subscribe();
+        let (mut state, _) = self.lock().await.map_err(|_| "stale")?;
+        state.require_generation(generation).map_err(|_| "stale")?;
+        check_canceled(&session).map_err(|_| "stale")?;
+        state.videos.retain(|(g, _), sender| *g == generation && sender.strong_count() > 0);
+        let entry = state.videos.entry((generation, conversation_id)).or_default();
+        let sender = entry.upgrade().unwrap_or_else(|| {
+            let sender = Arc::new(watch::Sender::new(()));
+            *entry = Arc::downgrade(&sender);
+            sender
+        });
+        Ok(VideoScope { session, conversation: sender.subscribe(), _sender: sender })
     }
 
     pub(crate) async fn alert_scope(&self, generation: u64) -> Result<watch::Receiver<()>> {

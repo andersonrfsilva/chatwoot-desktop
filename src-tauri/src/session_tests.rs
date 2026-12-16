@@ -47,6 +47,76 @@ fn confirmed(result: Result<AuthResult>, account: u64) -> Session {
 }
 
 #[test]
+fn session_video_denials_cancel_only_the_named_conversation() {
+    use crate::http::Resource;
+    tauri::async_runtime::block_on(async {
+        for (status, resource) in [
+            (403, Resource::Conversation(42)),
+            (404, Resource::DeleteMessage(42, 43)),
+            (401, Resource::Messages(42)),
+        ] {
+            let denied = |resource, status| step(Route::Account(11, resource), Some(T), None,
+                Ok(Reply::test(status, Value::Null, None)));
+            let mut steps = vec![
+                profile(11, T, None),
+                denied(Resource::Contact(42), 403),
+                denied(Resource::RenameContact(42), 404),
+                denied(Resource::History(42), 401),
+                profile(11, T, None),
+                denied(resource, status),
+            ];
+            if status == 401 { steps.push(profile(11, T, None)); }
+            let s = sessions(steps, Ok(Some(credentials())));
+            let generation = confirmed(s.restore().await, 11).generation;
+            let mut first = s.video_scope(generation, 42).await.unwrap();
+            let mut second = s.video_scope(generation, 42).await.unwrap();
+            let other = s.video_scope(generation, 43).await.unwrap();
+
+            for resource in [Resource::Contact(42), Resource::RenameContact(42), Resource::History(42)] {
+                assert_eq!(s.request_resource(generation, resource, &[], None, None, None).await, Err("forbidden"));
+                assert_eq!(first.publish(|| ()), Ok(()));
+            }
+
+            assert_eq!(s.request_resource(generation, resource, &[], None, None, None).await, Err("forbidden"));
+            assert_eq!(first.publish(|| panic!("revoked video published")), Err::<(), _>("stale"));
+            assert_eq!(second.publish(|| panic!("revoked video published")), Err::<(), _>("stale"));
+            tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                tokio::join!(first.cancelled(), second.cancelled());
+            }).await.unwrap();
+            assert_eq!(other.publish(|| ()), Ok(()));
+            assert_eq!(s.video_scope(generation, 42).await.unwrap().publish(|| ()), Ok(()));
+        }
+    });
+}
+
+#[test]
+fn session_video_switch_and_logout_cancel_all_previous_streams() {
+    tauri::async_runtime::block_on(async {
+        let s = sessions([
+            profile(11, T, None),
+            switch(22, T, Ok(Reply::test(200, Value::Null, None))),
+            profile(22, T, None),
+            step(Route::Logout, Some(T), None, Ok(Reply::test(200, json!({"success":true}), None))),
+        ], Ok(Some(credentials())));
+        let generation = confirmed(s.restore().await, 11).generation;
+        let first = s.video_scope(generation, 42).await.unwrap();
+        let second = s.video_scope(generation, 43).await.unwrap();
+        let next = confirmed(s.switch(22, generation).await, 22).generation;
+        assert_eq!(first.publish(|| panic!("stale video published")), Err::<(), _>("stale"));
+        assert_eq!(second.publish(|| panic!("stale video published")), Err::<(), _>("stale"));
+        assert!(s.video_scope(generation, 42).await.is_err());
+
+        let first = s.video_scope(next, 42).await.unwrap();
+        let second = s.video_scope(next, 43).await.unwrap();
+        assert_eq!(first.publish(|| ()), Ok(()));
+        assert_eq!(second.publish(|| ()), Ok(()));
+        s.logout().await.unwrap();
+        assert_eq!(first.publish(|| panic!("stale video published")), Err::<(), _>("stale"));
+        assert_eq!(second.publish(|| panic!("stale video published")), Err::<(), _>("stale"));
+    });
+}
+
+#[test]
 fn session_server_change_requires_completed_restore_and_reserves_sign_out() {
     tauri::async_runtime::block_on(async {
         let s = sessions([], Ok(None));

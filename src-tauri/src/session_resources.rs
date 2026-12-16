@@ -48,6 +48,19 @@ fn check_resource(state: &State, generation: u64, request_id: Option<u64>) -> Re
     Ok(())
 }
 
+fn deny_resource(state: &mut State, generation: u64, resource: Resource) {
+    state.upload = None;
+    let conversation_id = match resource {
+        Resource::Conversation(id) | Resource::Messages(id) | Resource::Seen(id) | Resource::Send(id)
+        | Resource::DeleteMessage(id, _) | Resource::Assign(id) | Resource::SetLabels(id)
+        | Resource::ToggleStatus(id) => id,
+        _ => return,
+    };
+    if let Some(sender) = state.videos.remove(&(generation, conversation_id)).and_then(|sender| sender.upgrade()) {
+        sender.send_replace(());
+    }
+}
+
 impl Sessions {
     pub(crate) async fn with_upload<T>(&self, generation: Option<u64>,
         work: impl FnOnce(&mut Option<crate::media::Upload>) -> Result<T>) -> Result<T> {
@@ -153,7 +166,7 @@ impl Sessions {
                 };
                 check_canceled(&cancel).map_err(|_| "stale")?;
                 if matches!(&result, Ok(AuthResult::SignedIn { session, .. }) if session.account_id == account) {
-                    state.upload = None;
+                    deny_resource(&mut state, generation, resource);
                     drop(state);
                     let _ = self.cache.purge().await;
                     return Err("forbidden");
@@ -168,7 +181,7 @@ impl Sessions {
                 return Err("session");
             }
             StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
-                state.upload = None;
+                deny_resource(&mut state, generation, resource);
                 drop(state);
                 let _ = self.cache.purge().await;
                 return Err("forbidden");
