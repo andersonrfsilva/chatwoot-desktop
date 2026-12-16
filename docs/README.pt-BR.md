@@ -8,7 +8,7 @@ Cliente não oficial para agentes que usam o Chatwoot no Linux ou macOS, com sup
 
 ## Baixar e abrir
 
-Escolha uma versão na [lista de releases](https://github.com/andersonrfsilva/chatwoot-desktop/releases) e abra **Assets**. Os pacotes são gerados após a publicação da versão. Se faltar o pacote de que você precisa, confira o [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). Os arquivos **Source code** contêm apenas o código-fonte.
+Escolha uma versão na [lista de releases](https://github.com/andersonrfsilva/chatwoot-desktop/releases) e abra **Assets**. Se faltar o pacote de que você precisa, [compile a partir do código-fonte](#compilar-e-executar). Os arquivos **Source code** contêm apenas o código-fonte.
 
 Nos nomes abaixo, `<tag>` é a tag da versão, incluindo o `v` inicial.
 

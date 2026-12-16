@@ -8,7 +8,7 @@ An unofficial desktop client for Chatwoot agents on Linux and macOS, with experi
 
 ## Download and open
 
-Choose a version from the [release list](https://github.com/andersonrfsilva/chatwoot-desktop/releases) and open **Assets**. Packages are built after the release is published. If the package you need is missing, check [GitHub Actions](https://github.com/andersonrfsilva/chatwoot-desktop/actions). The **Source code** archives do not contain the app.
+Choose a version from the [release list](https://github.com/andersonrfsilva/chatwoot-desktop/releases) and open **Assets**. If the package you need is missing, [build it from source](#build-and-run). The **Source code** archives do not contain the app.
 
 In the filenames below, `<tag>` is the release tag, including the leading `v`.
 
