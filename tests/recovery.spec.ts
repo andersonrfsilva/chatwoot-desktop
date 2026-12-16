@@ -287,6 +287,65 @@ test('após reinício, só o eco correto na conversa certa libera uma nova açã
   expect(calls('send_message')).toHaveLength(1)
 })
 
+test.each([false, true])('conversa inicialmente vazia: encontra eco antigo (reinício: %s)', async restart => {
+  let echoId = ''
+  const latest = Array.from({ length: 20 }, (_, i) => msg(i + 2))
+  const { desk, scope } = await open((cmd, args) => {
+    if (cmd === 'send_message') {
+      echoId = args.echoId
+      return restart ? new Promise<never>(() => {}) : Promise.reject('uncertain')
+    }
+    if (cmd === 'conversation_messages') {
+      if (!echoId) return []
+      if (args.after === 0) return [msg(1, { echoId }), ...latest]
+      return args.after === null ? latest : []
+    }
+  })
+  expect(desk.send('Resposta', false)).toBe(true)
+  if (restart) {
+    scope.stop()
+    await open((cmd, { after }) => cmd === 'conversation_messages'
+      ? after === null ? latest : after === 0 ? [msg(1, { echoId }), ...latest] : []
+      : undefined)
+  }
+  await vi.waitFor(() => expect(hasPendingSend()).toBe(false))
+  expect(calls('conversation_messages')).toContainEqual(expect.objectContaining({ after: 0 }))
+  expect(calls('send_message')).toHaveLength(1)
+})
+
+test.each([0, null])('conversa inicialmente vazia: dispensa exige conferência (cursor: %s)', async cursor => {
+  const first = await open(cmd => {
+    if (cmd === 'conversation_messages') return []
+    if (cmd === 'send_message') return new Promise<never>(() => {})
+  })
+  expect(first.desk.send('Resposta', false)).toBe(true)
+  first.scope.stop()
+  const [{ echoId }] = calls('send_message')
+  if (cursor === null) {
+    const key = Object.keys(localStorage).find(key => key.includes('pending-send.'))!
+    localStorage.setItem(key, JSON.stringify({ echoId, private: false, cursor }))
+  }
+  let reachable = false
+  const { desk } = await open((cmd, { after }) => {
+    if (cmd !== 'conversation_messages') return
+    if (after === 0 && !reachable) return Promise.reject('failed')
+    return []
+  }, 1, true)
+  await desk.reconcile()
+  expect(desk.pending.value[0]?.reconciled).toBe(cursor === null)
+  if (cursor === 0) {
+    desk.dismiss(echoId)
+    expect(hasPendingSend()).toBe(true)
+    reachable = true
+    await desk.reconcile()
+  }
+  expect(desk.pending.value[0]?.reconciled).toBe(true)
+  expect(desk.canSend.value).toBe(false)
+  desk.dismiss(echoId)
+  expect(hasPendingSend()).toBe(false)
+  expect(calls('send_message')).toHaveLength(1)
+})
+
 test('sem gravação do aviso o envio não chega ao transporte', async () => {
   const { desk } = await open(() => undefined)
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('disco cheio') })

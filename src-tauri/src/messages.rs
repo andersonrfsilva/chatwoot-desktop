@@ -116,7 +116,7 @@ fn cursor(before: Option<u64>, after: Option<u64>) -> Result<Vec<(&'static str, 
     match (before, after) {
         (None, None) => Ok(vec![]),
         (Some(id), None) if valid_id(id) => Ok(vec![("before", id.to_string())]),
-        (None, Some(id)) if valid_id(id) => Ok(vec![("after", id.to_string())]),
+        (None, Some(id)) if id == 0 || valid_id(id) => Ok(vec![("after", id.to_string())]),
         _ => Err("failed"),
     }
 }
@@ -321,6 +321,9 @@ mod tests {
     #[test]
     fn messages_reject_double_cursor_and_normalize_overlapping_history() {
         assert_eq!(cursor(Some(10), Some(5)), Err("failed"));
+        assert_eq!(cursor(None, Some(0)).unwrap(), vec![("after", "0".into())]);
+        assert_eq!(cursor(Some(0), None), Err("failed"));
+        assert_eq!(cursor(Some(10), Some(0)), Err("failed"));
         assert_eq!(cursor(None, Some(5)).unwrap(), vec![("after", "5".into())]);
         let fixture: Value = serde_json::from_str(include_str!("../../tests/fixtures/conversations.json")).unwrap();
         let items = &fixture["after5"]["payload"];

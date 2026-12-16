@@ -41,7 +41,7 @@ export function useComposer(session: Session, replace: (message: Msg, original: 
       const { echoId, private: isPrivate, cursor } = JSON.parse(localStorage.getItem(key)!)
       if (!Number.isSafeInteger(conversationId) || conversationId <= 0 || key !== prefix + conversationId ||
           typeof echoId !== 'string' || !/^[0-9a-f-]{36}$/.test(echoId) || cursors.has(echoId) ||
-          typeof isPrivate !== 'boolean' || cursor !== null && (!Number.isSafeInteger(cursor) || cursor <= 0)) {
+          typeof isPrivate !== 'boolean' || cursor !== null && (!Number.isSafeInteger(cursor) || cursor < 0)) {
         throw new Error('Aviso de envio inválido')
       }
       cursors.set(echoId, cursor)

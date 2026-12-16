@@ -39,6 +39,7 @@ export function useDesk(session: Session, revalidate: () => void) {
   let live = true, page = 0, listRequest = 0, inboxRequest = 0, detailRequest = 0, historyRequest = 0
   let visit = 0, windowVersion = 0, tip = 0, seenTip = -1, incomingTip = 0, confirmationVersion = 0
   let syncing = false, again = false, latestRequested = false, cableRevision = 0
+  let emptyHistoryWindow = -1
   let queueDirty = false
   let queueTimer: ReturnType<typeof setTimeout> | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
@@ -146,6 +147,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     composer.redact(id)
     if (selectedId.value !== id) return
     ++visit
+    ++windowVersion
     syncing = again = latestRequested = false
     threadReady.value = false
     detail.value = history.value = null
@@ -301,6 +303,7 @@ export function useDesk(session: Session, revalidate: () => void) {
     const opened = visit, window = windowVersion, subscribed = cableRevision
     const current = () => live && opened === visit && window === windowVersion && subscribed === cableRevision
     syncing = true
+    emptyHistoryWindow = -1
     threadLoading.value = true
     threadReady.value = false
     threadError.value = null
@@ -343,6 +346,7 @@ export function useDesk(session: Session, revalidate: () => void) {
         covered(page)
       }
       if (current()) {
+        if (initial && !batch.length) emptyHistoryWindow = window
         threadReady.value = true
         noteIncoming(messages.value)
       }
@@ -549,7 +553,8 @@ export function useDesk(session: Session, revalidate: () => void) {
       feedback.set(id, 'Original indisponível. Carregue a mensagem ou cancele a edição.')
       return false
     }
-    const echoId = composer.begin(id, content, isPrivate, thread.cursor, Boolean(uploadId), replyTo, replaces)
+    const cursor = thread.cursor ?? (emptyHistoryWindow === windowVersion ? 0 : null)
+    const echoId = composer.begin(id, content, isPrivate, cursor, Boolean(uploadId), replyTo, replaces)
     if (!echoId) return false
     sending.add(id)
     void deskApi.send(generation, id, content, isPrivate, echoId, replyTo, uploadId).then(msg => {
