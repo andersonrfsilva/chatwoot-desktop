@@ -26,6 +26,23 @@ const button = (text: string) => [...document.querySelectorAll('button')].find(n
 const queueRows = () => [...document.querySelectorAll<HTMLButtonElement>('.sac-row')]
 const draft = () => pick<HTMLTextAreaElement>('#sac-draft')
 const settle = () => vi.advanceTimersByTimeAsync(0)
+const ends: Array<(entries: { isIntersecting: boolean }[]) => void> = []
+class FakeObserver {
+  constructor(private callback: (entries: { isIntersecting: boolean; target?: Element }[]) => void) {}
+  observe(node: Element) {
+    if (node.classList.contains('sac-more')) ends.push(this.callback)
+    else this.callback([{ isIntersecting: true, target: node }])
+  }
+  unobserve() {}
+  disconnect() {}
+}
+// Scrolls the queue to its end once, like an operator reaching the last row.
+async function reachEnd() {
+  const callback = ends.at(-1)
+  callback?.([{ isIntersecting: true }])
+  callback?.([{ isIntersecting: false }])
+  await settle()
+}
 function type(text: string) { draft().value = text; draft().dispatchEvent(new Event('input', { bubbles: true })) }
 function cable(event: Omit<CableEvent, 'generation'>, generation = 1) { channels.get(generation)!.onmessage({ ...event, generation }) }
 
@@ -63,7 +80,11 @@ async function mount(realApp = false) {
   await settle()
 }
 
-beforeEach(() => { vi.useFakeTimers() })
+beforeEach(() => {
+  vi.useFakeTimers()
+  ends.length = 0
+  vi.stubGlobal('IntersectionObserver', FakeObserver)
+})
 afterEach(() => {
   app?.unmount()
   app = undefined
@@ -147,13 +168,13 @@ test('prioridade de não lidas persiste por servidor e mantém a lista com zero 
   respond = original
   await mount(true)
   expect(pick('.sac-pill').getAttribute('aria-pressed')).toBe('true')
-  button('Próxima').click()
-  await settle()
-  expect(queueRows()[0].textContent).toContain('Contato A 43')
-  expect(pick('.sac-pill').textContent).toContain('0 não lidas')
+  await reachEnd()
+  const names = () => queueRows().map(node => node.querySelector('strong')?.textContent)
+  expect(names()).toEqual(['Contato A 41', 'Contato A 42', 'Contato A 43'])
+  expect(pick('.sac-pill').textContent).toContain('2 não lidas')
   pick('.sac-pill').click()
   await settle()
-  expect(queueRows()[0].textContent).toContain('Contato A 43')
+  expect(names()).toEqual(['Contato A 41', 'Contato A 42', 'Contato A 43'])
   expect(calls('mark_seen')).toHaveLength(0)
 })
 
@@ -211,30 +232,21 @@ test('cursor sem progresso oferece retomada sem inventar um envio pendente', asy
   expect(calls('send_message')).toHaveLength(0)
 })
 
-test('percorre 1.000 conversas em páginas sem inflar o DOM ou carregar cada detalhe', async () => {
+test('carrega 1.000 conversas ao chegar no fim da lista, sem carregar cada detalhe', async () => {
   const source = Array.from({ length: 1000 }, (_, i) => row(i + 1))
   const batch = 23
   respond = (command, args) => command === 'list_conversations' ? source.slice((args.page - 1) * batch, args.page * batch) : undefined
   await mount()
-  const seen = new Set<string>()
-  let maxRows = 0, maxQueueElements = 0
-  for (let page = 0; page < Math.ceil(source.length / batch); page++) {
-    const buttons = queueRows()
-    maxRows = Math.max(maxRows, buttons.length)
-    maxQueueElements = Math.max(maxQueueElements, pick('.sac-queue').querySelectorAll('*').length)
-    for (const item of buttons) seen.add(item.querySelector('strong')!.textContent!)
-    button('Próxima').click()
-    await settle()
-  }
-  expect(seen.size).toBe(1000)
-  expect(maxRows).toBeLessThanOrEqual(30)
-  expect(maxQueueElements).toBeLessThan(450)
+  expect(queueRows()).toHaveLength(23)
+  await reachEnd()
+  expect(queueRows()).toHaveLength(46)
+  for (let tries = 0; document.querySelector('.sac-more') && tries < 80; tries++) await reachEnd()
+  expect(queueRows()).toHaveLength(1000)
+  expect(document.querySelector('.sac-more')).toBeNull()
   const pages = calls('list_conversations').map(args => args.page)
   expect(pages).toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
-  expect(button('Próxima').disabled).toBe(true)
   expect(calls('conversation_detail')).toEqual([])
   expect(calls('conversation_messages')).toEqual([])
-  console.info(`DOM de 1.000 conversas: máximo ${maxRows} linhas e ${maxQueueElements} elementos na fila; ${pages.length} GETs IPC (44 páginas + 1 vazia).`)
 })
 
 test('preserva âncora, carrega contato sob demanda e só marca com foco, visibilidade e ponta lida', async () => {
@@ -593,8 +605,7 @@ test('A/B/A isola eventos, busca, página, notas, respostas e citação sem grav
   search().value = 'busca restrita'
   search().dispatchEvent(new Event('input'))
   await settle()
-  button('Próxima').click()
-  await settle()
+  await reachEnd()
   queueRows()[0].click()
   await settle()
   button('Nota privada').click()
@@ -623,7 +634,7 @@ test('A/B/A isola eventos, busca, página, notas, respostas e citação sem grav
   await settle()
   await switchTo(11, 3)
   expect(search().value).toBe('busca restrita')
-  expect(pick('.sac-pagination').textContent).toContain('Página 2')
+  expect(queueRows().map(node => node.querySelector('strong')?.textContent)).toEqual(['Contato A 42', 'Contato A 41'])
   expect(draft().value).toBe('Somente conta A')
   expect(pick('.sac-compose').textContent).toContain('Citando')
   button('Nota privada').click()

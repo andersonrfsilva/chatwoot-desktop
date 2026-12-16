@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { createApp, effectScope, nextTick, reactive } from 'vue'
+import { createApp, effectScope, h, nextTick, reactive } from 'vue'
 import Thread from '../src/chat/Thread.vue'
 import { useDesk } from '../src/chat/queue'
 import type { CableEvent, Msg, Row } from '../src/chat/model'
@@ -104,6 +104,35 @@ test.each(['transitória', 'ausência confirmada', 'tentativa substituída'] as 
     }
   } finally {
     app.unmount()
+  }
+})
+
+test('clique na citação carrega o histórico anterior e rola até a mensagem original', async () => {
+  const original = { ...msg(12, { text: 'Texto citado' }), day: 'Hoje', time: '09:00' }
+  const reply: Msg & { day: string; time: string } = { ...msg(20), day: 'Hoje', time: '10:00', replyTo: original.id }
+  native.invoke.mockResolvedValue([original])
+  const scrolled: Element[] = []
+  // jsdom has no layout, so it does not define scrollIntoView.
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+  const data = reactive({ state: 'ready' as const, messages: [reply] })
+  const props = reactive({ hasOlder: true })
+  const loadOlder = vi.fn(async () => { data.messages = [original, reply]; props.hasOlder = false })
+  const host = document.createElement('div')
+  const app = createApp(() => h(Thread, { generation: 11, conversationId: 41, live: true, active: true, data, loadOlder, hasOlder: props.hasOlder }))
+  app.mount(host)
+  try {
+    const link = () => host.querySelector<HTMLButtonElement>('.quote-link')!
+    await vi.waitFor(() => expect(link().textContent).toBe('Teste: Texto citado'))
+    link().click()
+    await vi.waitFor(() => expect(scrolled.map(node => (node as HTMLElement).dataset.messageId)).toEqual(['12']))
+    expect(loadOlder).toHaveBeenCalledOnce()
+    expect(host.querySelector('[data-message-id="12"] .sac-quoted-target')).not.toBeNull()
+    link().click()
+    await vi.waitFor(() => expect(scrolled).toHaveLength(2))
+    expect(loadOlder).toHaveBeenCalledOnce()
+  } finally {
+    app.unmount()
+    delete (Element.prototype as Partial<Element>).scrollIntoView
   }
 })
 

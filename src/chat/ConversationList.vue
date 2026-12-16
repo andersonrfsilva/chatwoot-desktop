@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { readPreference, savePreference } from '../preferences'
 import Icon from './Icon.vue'
 import Avatar from './Avatar.vue'
@@ -9,17 +9,35 @@ const props = defineProps<{
   unreadKey: string
   resume?: { queueTop: number }
   rows: readonly Conversation[]; inboxes: readonly Choice[]; query: QueueQuery; state: LoadState; selected: number | null
-  page?: { number: number; previous: boolean; next: boolean; loading: boolean }; inboxError?: boolean
+  page?: { next: boolean; loading: boolean }; inboxError?: boolean
 }>()
-const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; page: [direction: -1 | 1]; queueTop: [number] }>()
+const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; more: []; queueTop: [number] }>()
 const list = useTemplateRef('list')
+const sentinel = useTemplateRef('sentinel')
+let atEnd = false
+function requestMore() {
+  if (atEnd && props.state === 'ready' && props.page?.next && !props.page.loading) emit('more')
+}
+let observer: IntersectionObserver | undefined
+watch(sentinel, node => {
+  observer?.disconnect()
+  if (!node || typeof IntersectionObserver === 'undefined') return
+  observer = new IntersectionObserver(([entry]) => {
+    atEnd = entry.isIntersecting
+    requestMore()
+  }, { root: list.value, rootMargin: '0px 0px 240px 0px' })
+  observer.observe(node)
+}, { flush: 'post' })
+onBeforeUnmount(() => observer?.disconnect())
+// A short batch can leave the end in view without a new intersection event.
+watch([() => props.rows.length, () => props.page?.loading, () => props.page?.next], requestMore, { flush: 'post' })
 const unread = computed(() => props.rows.reduce((total, row) => total + row.unread, 0))
 const unreadFirst = ref(readPreference(props.unreadKey) === 'true')
 const visibleRows = computed(() => unreadFirst.value
   ? props.rows.slice().sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0))
   : props.rows)
 watch(unreadFirst, value => savePreference(props.unreadKey, String(value)))
-watch([() => props.state, () => props.page?.number, unreadFirst], ([state], [previous]) => {
+watch([() => props.state, () => `${props.query.filter}|${props.query.inboxId}|${props.query.search}`, unreadFirst], ([state], [previous]) => {
   if (!list.value || state !== 'ready') return
   list.value.scrollTop = previous === 'ready' ? 0 : props.resume?.queueTop ?? 0
   if (previous === 'ready') emit('queueTop', 0)
@@ -60,17 +78,15 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
           <span class="sac-row-meta"><span>{{ row.time }}</span><span v-if="row.unread" class="sac-unread"><span class="sac-sr">Não lidas: </span>{{ row.unread }}</span></span>
         </button></li>
       </ul>
-      <div v-else class="sac-state" role="status"><Icon name="inbox" />
+      <div v-if="state === 'ready' && visibleRows.length && page?.next" ref="sentinel" class="sac-more" role="status">
+        {{ page.loading ? 'Carregando mais conversas…' : '' }}
+      </div>
+      <div v-if="!(state === 'ready' && visibleRows.length)" class="sac-state" role="status"><Icon name="inbox" />
         <strong>{{ { ready: 'Nenhuma conversa', unavailable: 'Fila indisponível', loading: 'Carregando conversas…', error: 'Não foi possível carregar a fila', forbidden: 'Sem acesso à fila' }[state] }}</strong>
         <p v-if="state === 'ready'">Altere a busca ou os filtros para ver outras conversas.</p>
         <p v-if="state === 'unavailable'">O serviço de atendimento não está disponível nesta versão.</p>
         <button v-if="state === 'error'" type="button" class="sac-button" @click="emit('retry')"><Icon name="refresh" /> Tentar novamente</button>
       </div>
     </div>
-    <nav v-if="state === 'ready' && page && (page.previous || page.next)" class="sac-pagination" aria-label="Páginas de conversas">
-      <button class="sac-button" type="button" :disabled="!page.previous" :aria-disabled="page.loading || undefined" @click="emit('page', -1)">Anterior</button>
-      <span role="status">Página {{ page.number }}</span>
-      <button class="sac-button" type="button" :disabled="!page.next" :aria-disabled="page.loading || undefined" @click="emit('page', 1)">Próxima</button>
-    </nav>
   </section>
 </template>

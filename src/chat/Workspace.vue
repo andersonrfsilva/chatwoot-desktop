@@ -27,10 +27,10 @@ const props = withDefaults(defineProps<{
     unreadNotifications: number | null
     mutating: boolean
     query: QueueQuery; threadWarning: boolean
-    page: { number: number; previous: boolean; next: boolean; loading: boolean }
+    page: { next: boolean; loading: boolean }
     hasOlder: boolean; olderLoading: boolean; hasNewer: boolean
     contactState: LoadState; canSend: boolean; pending: readonly PendingMessage[]
-    pageBy: (direction: -1 | 1) => void; loadOlder: () => Promise<unknown>; returnToTail: () => Promise<unknown>
+    more: () => void; loadOlder: () => Promise<unknown>; returnToTail: () => Promise<unknown>
     loadHistory: () => unknown; atTail: (value: boolean) => void
     contactId?: number; renameContact: (name: string) => Promise<void>; renaming: boolean
     options: (id: number) => Promise<AssignmentOptions | undefined>
@@ -400,7 +400,7 @@ watch([() => selected.value?.id, () => thread.value.state, () => props.queueStat
         </div>
       </div>
     </aside>
-    <ConversationList :generation="session.generation" :resume="resume" @queue-top="resume.queueTop = $event" :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @page="live?.pageBy($event)">
+    <ConversationList :generation="session.generation" :resume="resume" @queue-top="resume.queueTop = $event" :unread-key="preferenceKey(session, 'unreadOnly')" :rows="rows" :inboxes="inboxes" :query="live?.query ?? query" :state="queueState" :selected="selected?.id ?? null" :page="live?.page" :inbox-error="live?.inboxError" @query="updateQuery" @select="openConversation" @retry="emit('retryQueue')" @more="live?.more()">
       <strong v-if="session.accounts.length > 1" class="sac-account-name">{{ activeAccount?.name }} #{{ session.accountId }}</strong>
       <button type="button" class="sac-icon-button sac-rail-toggle" aria-controls="sac-rail" :aria-expanded="railOpen" :aria-label="railLabel" :title="railLabel" @click="toggleRail"><Icon name="panel" /></button>
       <button v-for="item in otherUncertain" :key="item.echoId" type="button" class="sac-button" :disabled="queueState === 'forbidden' || live?.blocked.has(item.conversationId)" @click="openAlert(item.conversationId)">Conferir envio #{{ item.conversationId }}</button>

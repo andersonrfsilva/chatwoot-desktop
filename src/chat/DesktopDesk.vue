@@ -16,10 +16,9 @@ const { rows, inboxes, connection, loading, error, inboxError, selectedId, detai
 const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' })
 const pageLimit = 30
-const offsets = ref([0])
+// page counts "load more" steps since the query started; the visible cap only grows, so a resumed page restores the same rows.
 const page = ref(0)
-const offset = computed(() => offsets.value[page.value])
-const end = computed(() => offsets.value[page.value + 1] ?? offset.value + pageLimit)
+const end = computed(() => (page.value + 1) * pageLimit)
 const summary = shallowRef<Row>()
 let queryRevision = 0
 onBeforeUnmount(() => { queryRevision++ })
@@ -30,7 +29,7 @@ function project(row: Row, confirmed = false): Conversation {
     time: row.createdAt > 0 ? hour.format(row.createdAt * 1000) : '', canReply: confirmed && row.canReply,
   }
 }
-const visibleRows = computed(() => rows.value.slice(offset.value, end.value).map(row => project(row)))
+const visibleRows = computed(() => rows.value.slice(0, end.value).map(row => project(row)))
 const selected = computed(() => {
   if (selectedId.value === null) return null
   if (threadError.value === 'forbidden') return { id: selectedId.value, name: 'Conversa indisponível', inbox: '', preview: '', time: '', unread: 0, status: '', canReply: false }
@@ -49,24 +48,17 @@ function queue(query: QueueQuery) {
   resume.search = query.search
   resume.page = resume.queueTop = 0
   page.value = 0
-  offsets.value = [0]
   desk.filter.value = query.filter
   desk.inboxId.value = query.inboxId
   desk.search.value = query.search
 }
-watch(() => rows.value.length, length => {
-  while (page.value && offset.value >= length) page.value--
-  if (offsets.value.at(-1)! >= length) offsets.value = offsets.value.slice(0, page.value + 1)
-})
-async function pageBy(direction: -1 | 1) {
+async function more() {
   if (loading.value) return
-  if (direction < 0) { if (page.value) page.value--; return }
-  if (offsets.value[page.value + 1] !== undefined) { page.value++; return }
-  const next = Math.min(end.value, rows.value.length)
-  const revision = queryRevision
-  if (next >= rows.value.length && desk.hasMore.value) await desk.loadMore()
-  if (revision !== queryRevision || error.value || next >= rows.value.length) return
-  offsets.value.push(next)
+  if (end.value < rows.value.length) { page.value++; return }
+  if (!desk.hasMore.value) return
+  const revision = queryRevision, before = rows.value.length
+  await desk.loadMore()
+  if (revision !== queryRevision || error.value || rows.value.length === before) return
   page.value++
 }
 watch(page, value => {
@@ -80,7 +72,7 @@ watch(loading, async busy => {
   // Limit automatic requests even if the server keeps returning more pages.
   for (let remaining = 5; remaining && page.value < resume.page; remaining--) {
     const before = page.value
-    await pageBy(1)
+    await more()
     if (revision !== queryRevision || error.value || page.value === before) break
   }
   restoringPages = false
@@ -127,12 +119,12 @@ const live = computed(() => ({
   deleteMessage: desk.deleteMessage,
   query: { filter: desk.filter.value, inboxId: desk.inboxId.value, search: desk.search.value },
   threadWarning: threadError.value === 'failed' && threadState.value === 'ready',
-  page: { number: page.value + 1, previous: page.value > 0, next: end.value < rows.value.length || desk.hasMore.value, loading: loading.value },
+  page: { next: end.value < rows.value.length || desk.hasMore.value, loading: loading.value },
   hasOlder: desk.hasOlder.value && threadState.value === 'ready', olderLoading: desk.olderLoading.value || threadLoading.value, hasNewer: desk.hasNewer.value,
   contactState: contactState.value, canSend: desk.canSend.value, pending: desk.pending.value,
   contactId: detail.value?.contactId, renameContact: desk.renameContact,
   renaming: Boolean(detail.value?.contactId && desk.renaming.has(detail.value.contactId)),
-  pageBy, loadOlder: desk.loadOlder, returnToTail: desk.returnToTail, loadHistory: desk.loadHistory,
+  more, loadOlder: desk.loadOlder, returnToTail: desk.returnToTail, loadHistory: desk.loadHistory,
   options: desk.options, change: desk.change, blocked: desk.blocked, accessError: desk.accessError,
   expired: () => desk.sessionExpired('session'),
   feedback: desk.storageError.value || (selectedId.value === null ? '' : desk.changing.has(selectedId.value) ? 'Atualizando conversa…' : desk.feedback.get(selectedId.value)),

@@ -29,6 +29,17 @@ function capture(event: Event) {
   player.load()
 }
 const zoom = ref(1)
+const stage = useTemplateRef<HTMLElement>('stage')
+async function setZoom(next: number) {
+  const box = stage.value
+  const x = box ? (box.scrollLeft + box.clientWidth / 2) / (box.scrollWidth || 1) : .5
+  const y = box ? (box.scrollTop + box.clientHeight / 2) / (box.scrollHeight || 1) : .5
+  zoom.value = next
+  await nextTick()
+  if (!box) return
+  box.scrollLeft = x * box.scrollWidth - box.clientWidth / 2
+  box.scrollTop = y * box.scrollHeight - box.clientHeight / 2
+}
 const expanded = ref(false)
 async function open() {
   expanded.value = true
@@ -127,13 +138,13 @@ async function load(save: boolean) {
         <template v-if="expanded">
           <div class="tools">
             <template v-if="!video">
-              <button class="sac-button" type="button" aria-label="Reduzir" :disabled="zoom <= 1" @click="zoom -= .5">−</button>
+              <button class="sac-button" type="button" aria-label="Reduzir" :disabled="zoom <= 1" @click="setZoom(zoom - .5)">−</button>
               <output>{{ zoom * 100 }}%</output>
-              <button class="sac-button" type="button" aria-label="Aumentar" :disabled="zoom >= 5" @click="zoom += .5">+</button>
+              <button class="sac-button" type="button" aria-label="Aumentar" :disabled="zoom >= 5" @click="setZoom(zoom + .5)">+</button>
             </template>
             <button class="sac-button" type="button" autofocus @click="viewer?.close()">Fechar</button>
           </div>
-          <div class="stage" tabindex="0">
+          <div ref="stage" class="stage" tabindex="0">
             <video v-if="video" :src="preview" controls playsinline autoplay @error="failed" />
             <img v-else :src="preview" :alt="file?.name ?? remote?.name" :style="{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }" />
           </div>

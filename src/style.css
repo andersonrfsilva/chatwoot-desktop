@@ -147,8 +147,7 @@ body { margin: 0; }
 .sac-filters button { min-height: 2.55rem; color: var(--sac-muted); background: transparent; border: 0; border-bottom: 3px solid transparent; padding: .2rem .4rem; font-weight: 550; }
 .sac-filters button[aria-pressed='true'] { color: var(--sac-accent); border-color: currentColor; font-weight: 700; }
 .sac-list { overflow: auto; flex: 1; min-height: 6rem; padding: .45rem; }
-.sac-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem; padding: .5rem; border-top: 1px solid var(--sac-line); }
-.sac-pagination span { color: var(--sac-muted); font-size: .75rem; }
+.sac-more { min-height: 2.5rem; padding: .5rem; text-align: center; color: var(--sac-muted); font-size: .75rem; }
 .sac-row { position: relative; width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .7rem; padding: .78rem .65rem; text-align: start; border: 0; border-radius: .7rem; background: transparent; }
 .sac-row .sac-avatar { align-self: center; }
 .sac-row:hover { background: var(--sac-soft); }

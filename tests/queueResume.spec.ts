@@ -3,16 +3,16 @@ import { createApp, h, nextTick, ref } from 'vue'
 import ConversationList from '../src/chat/ConversationList.vue'
 import type { LoadState } from '../src/chat/model'
 
-test('preserva rolagem durante erro e restauração, mas zera ao navegar manualmente', async () => {
+test('preserva rolagem durante erro e restauração, mas zera ao trocar a busca', async () => {
   const resume = { queueTop: 240 }
   const state = ref<LoadState>('loading')
-  const page = ref(1)
+  const search = ref('teste')
   const host = document.createElement('div')
   const app = createApp(() => h(ConversationList, {
     generation: 1, resume, onQueueTop: value => { resume.queueTop = value },
     state: state.value, unreadKey: 'queueResume', rows: [], inboxes: [], selected: null,
-    query: { search: 'teste', filter: 'all', inboxId: null },
-    page: { number: page.value, previous: page.value > 1, next: true, loading: state.value === 'loading' },
+    query: { search: search.value, filter: 'all', inboxId: null },
+    page: { next: true, loading: state.value === 'loading' },
   }))
   app.mount(host)
   try {
@@ -21,7 +21,6 @@ test('preserva rolagem durante erro e restauração, mas zera ao navegar manualm
     await nextTick()
     list.dispatchEvent(new Event('scroll'))
     state.value = 'loading'
-    page.value = 2
     await nextTick()
     state.value = 'ready'
     await nextTick()
@@ -29,7 +28,7 @@ test('preserva rolagem durante erro e restauração, mas zera ao navegar manualm
     list.scrollTop = 100
     list.dispatchEvent(new Event('scroll'))
     expect(resume.queueTop).toBe(100)
-    page.value = 1
+    search.value = 'outra'
     await nextTick()
     expect(list.scrollTop).toBe(0)
     expect(resume.queueTop).toBe(0)

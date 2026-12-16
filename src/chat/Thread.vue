@@ -110,6 +110,27 @@ watch([missing, () => props.data.messages], async ([id], _, onCleanup) => {
     emit('accessError', props.conversationId, reason)
   }
 }, { immediate: true })
+function quoteGone(id: number) {
+  return earlier.get(id) === null || Boolean(originals.value.get(id)?.deleted || props.data.isDeleted?.(props.conversationId, id))
+}
+const highlighted = ref<number>()
+let highlightTimer: number | undefined
+onBeforeUnmount(() => window.clearTimeout(highlightTimer))
+async function goToQuote(id: number) {
+  // Bounded: each loadOlder fetches one history page; stop before an unbounded scan.
+  for (let tries = 0; !originals.value.has(id) && props.hasOlder && props.loadOlder && tries < 20; tries++) {
+    const before = props.data.messages.length
+    await older()
+    if (props.data.messages.length === before) break
+  }
+  await nextTick()
+  const item = viewport.value?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+  if (!item) return
+  item.scrollIntoView({ block: 'center' })
+  highlighted.value = id
+  window.clearTimeout(highlightTimer)
+  highlightTimer = window.setTimeout(() => { highlighted.value = undefined }, 1600)
+}
 function quoteText(id: number) {
   const original = originals.value.get(id) ?? earlier.get(id)
   if (original?.deleted || props.data.isDeleted?.(props.conversationId, id)) return 'Mensagem apagada'
@@ -243,7 +264,7 @@ onBeforeUnmount(() => {
           <p v-if="message.day !== visible[index - 1]?.day" class="sac-day"><span>{{ message.day }}</span></p>
           <p v-if="message.kind === 'activity'" class="sac-activity"><Icon name="clock" />{{ message.text }} <span>· {{ message.time }}</span></p>
           <article v-else class="sac-message" :data-kind="message.kind"
-            :class="{ 'own-note': message.kind === 'note' && own(message), 'own-actions': live && !message.deleted && own(message) }">
+            :class="{ 'own-note': message.kind === 'note' && own(message), 'own-actions': live && !message.deleted && own(message), 'sac-quoted-target': highlighted === message.id }">
             <header>
               <strong>{{ message.author }}</strong>
               <span v-if="message.kind === 'note'" class="sac-note-label"><Icon name="lock" /> Nota privada</span>
@@ -254,7 +275,10 @@ onBeforeUnmount(() => {
                 </span>
               </span>
             </header>
-            <blockquote v-if="message.replyTo" aria-label="Mensagem citada">{{ quoteText(message.replyTo) }}</blockquote>
+            <blockquote v-if="message.replyTo" aria-label="Mensagem citada">
+              <button type="button" class="quote-link" :disabled="quoteGone(message.replyTo)" title="Ir para a mensagem citada"
+                @click="goToQuote(message.replyTo)">{{ quoteText(message.replyTo) }}</button>
+            </blockquote>
             <p><WhatsAppText :text="message.text" /></p>
             <template v-if="generation !== undefined">
               <Attachments v-for="attachment in message.attachments" :key="attachment.id" :remote="attachment" :generation="generation" :conversation-id="conversationId" :message-id="message.id" @access-error="emit('accessError', conversationId, $event)" />
@@ -305,6 +329,10 @@ blockquote {
   margin: .35rem 0; padding: .25rem .55rem; border-inline-start: 3px solid var(--sac-accent);
   font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.quote-link { all: unset; display: block; cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote-link:disabled { cursor: default; }
+.quote-link:focus-visible { outline: 2px solid var(--sac-accent); outline-offset: 2px; }
+.sac-quoted-target { box-shadow: 0 0 0 2px var(--sac-accent); }
 .time { display: inline-flex; align-items: center; gap: .25rem; }
 .time .sac-icon { display: block; width: 1rem; height: 1rem; }
 .sac-message { position: relative; max-width: min(88%, 100% - 2.75rem); }
