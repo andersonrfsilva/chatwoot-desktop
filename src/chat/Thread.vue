@@ -95,7 +95,7 @@ const missing = computed(() => {
   return visible.value.find(({ replyTo }) => replyTo && !originals.value.has(replyTo) &&
     !earlier.has(replyTo) && !props.data.isDeleted?.(props.conversationId, replyTo))?.replyTo
 })
-watch(missing, async (id, _, onCleanup) => {
+watch([missing, () => props.data.messages], async ([id], _, onCleanup) => {
   if (!id || props.generation === undefined) return
   let current = true
   onCleanup(() => { current = false })
@@ -108,7 +108,6 @@ watch(missing, async (id, _, onCleanup) => {
   } catch (reason) {
     if (!current) return
     emit('accessError', props.conversationId, reason)
-    earlier.set(id, null)
   }
 }, { immediate: true })
 function quoteText(id: number) {

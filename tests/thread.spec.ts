@@ -62,6 +62,51 @@ test('só exclui mensagem própria online; falha preserva conteúdo e confirmaç
   expect(attempts).toBe(2)
 })
 
+test.each(['transitória', 'ausência confirmada', 'tentativa substituída'] as const)('busca de citação após revisão: %s', async scenario => {
+  const pending = deferred<Msg[]>()
+  const original = msg(12, { text: 'Texto citado' })
+  if (scenario === 'transitória') native.invoke.mockRejectedValueOnce('network')
+  else if (scenario === 'ausência confirmada') native.invoke.mockResolvedValueOnce([])
+  else native.invoke.mockReturnValueOnce(pending.promise)
+  native.invoke.mockResolvedValueOnce([original])
+  const host = document.createElement('div')
+  const onAccessError = vi.fn()
+  const reply = { ...msg(20), day: 'Hoje', time: '10:00', replyTo: original.id }
+  const data = reactive({ state: 'ready' as const, messages: [reply] })
+  const app = createApp(Thread, { generation: 11, conversationId: 41, live: true, active: true, onAccessError, data })
+  const args = { generation: 11, conversationId: 41, before: 13, after: null }
+  const quote = () => host.querySelector('blockquote[aria-label="Mensagem citada"]')?.textContent
+  app.mount(host)
+  try {
+    if (scenario === 'transitória') {
+      await vi.waitFor(() => expect(onAccessError).toHaveBeenCalledExactlyOnceWith(41, 'network'))
+    }
+    await nextTick()
+    expect(quote()).toBe('Mensagem original indisponível')
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith('conversation_messages', args)
+    data.messages = [reply]
+    if (scenario === 'ausência confirmada') {
+      await nextTick()
+      expect(native.invoke).toHaveBeenCalledTimes(1)
+      expect(quote()).toBe('Mensagem original indisponível')
+      expect(onAccessError).not.toHaveBeenCalled()
+    } else {
+      await vi.waitFor(() => expect(quote()).toBe('Teste: Texto citado'))
+      expect(native.invoke).toHaveBeenNthCalledWith(2, 'conversation_messages', args)
+      expect(native.invoke).toHaveBeenCalledTimes(2)
+      expect(host.querySelector('[data-message-id="12"]')).toBeNull()
+      if (scenario === 'tentativa substituída') {
+        pending.reject('stale')
+        await nextTick()
+        expect(onAccessError).not.toHaveBeenCalled()
+        expect(quote()).toBe('Teste: Texto citado')
+      }
+    }
+  } finally {
+    app.unmount()
+  }
+})
+
 test('retoma a mensagem visível uma vez e só acompanha novas mensagens após voltar ao fim', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
