@@ -16,7 +16,7 @@ on:
         options: [ubuntu-24.04, windows-2025, macos-latest]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -88,6 +88,74 @@ jobs:
           app='src-tauri/target/universal-apple-darwin/release/bundle/macos/Chatwoot Desktop.app'
           lipo "$app/Contents/MacOS/chatwoot-desktop" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "$app" "artifacts/Chatwoot-Desktop-$TAG-macos-universal.zip"
+      - name: Verify packaged binaries
+        run: |
+          prefix="artifacts/Chatwoot-Desktop-$TAG"
+          case "$RUNNER_OS" in
+            Linux) test -s "$prefix-linux-x64.deb" && test -s "$prefix-linux-x64.AppImage" ;;
+            Windows) test -s "$prefix-windows-x64.zip" ;;
+            macOS) test -s "$prefix-macos-universal.zip" ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-binaries-${{ github.run_attempt }}-${{ matrix.os }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'release' && needs.build.result == 'failure')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      SELECTED_OS: ${{ inputs.os }}
+      BUILD_RESULT: ${{ needs.build.result }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-binaries-${{ github.run_attempt }}-*
+          path: artifacts
+          merge-multiple: true
+      - name: Verify downloaded binaries
+        shell: bash
+        run: |
+          shopt -s nullglob dotglob
+          prefix="artifacts/Chatwoot-Desktop-$TAG"
+          linux_deb="$prefix-linux-x64.deb"
+          linux_appimage="$prefix-linux-x64.AppImage"
+          windows="$prefix-windows-x64.zip"
+          macos="$prefix-macos-universal.zip"
+          case "$GITHUB_EVENT_NAME:$SELECTED_OS:$BUILD_RESULT" in
+            release::success|release::failure) expected=("$linux_deb" "$linux_appimage" "$windows" "$macos") ;;
+            workflow_dispatch:ubuntu-24.04:success) expected=("$linux_deb" "$linux_appimage") ;;
+            workflow_dispatch:windows-2025:success) expected=("$windows") ;;
+            workflow_dispatch:macos-latest:success) expected=("$macos") ;;
+            *) exit 1 ;;
+          esac
+
+          files=(artifacts/*)
+          (( ${#files[@]} > 0 )) || exit 1
+          for file in "${files[@]}"; do
+            [[ -f "$file" && ! -L "$file" && -s "$file" ]] || exit 1
+            allowed=false
+            for asset in "${expected[@]}"; do
+              if [[ "$file" == "$asset" ]]; then
+                allowed=true
+                break
+              fi
+            done
+            "$allowed" || exit 1
+          done
+
+          if [[ "$BUILD_RESULT" == success ]]; then
+            (( ${#files[@]} == ${#expected[@]} ))
+          else
+            # A partial release still needs both Linux packages or neither.
+            [[ -f "$linux_deb" && -f "$linux_appimage" || ! -f "$linux_deb" && ! -f "$linux_appimage" ]]
+          fi
       - name: Attach binaries to this release
         env:
           GH_TOKEN: ${{ github.token }}
