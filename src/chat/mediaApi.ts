@@ -59,6 +59,7 @@ export async function upload(file: File, generation: number, conversationId: num
   signal: AbortSignal, submit: (uploadId: string) => boolean) {
   const uploadId = await invoke<string>('begin_upload', { generation, conversationId, private: isPrivate, mime: file.type, size: file.size })
   let submitted = false
+  let failed = false
   try {
     for (let offset = 0; offset < file.size; offset += 65536) {
       signal.throwIfAborted()
@@ -69,7 +70,17 @@ export async function upload(file: File, generation: number, conversationId: num
     signal.throwIfAborted()
     submitted = submit(uploadId)
     return submitted
+  } catch (reason) {
+    failed = true
+    throw reason
   } finally {
-    if (!submitted) await invoke('cancel_upload', { uploadId })
+    if (!submitted) {
+      try {
+        await invoke('cancel_upload', { uploadId })
+      } catch (reason) {
+        // eslint-disable-next-line no-unsafe-finally -- No primary exception is pending in this branch.
+        if (!failed) throw reason
+      }
+    }
   }
 }

@@ -3,7 +3,7 @@ import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import Composer from '../src/chat/Composer.vue'
 import Attachments from '../src/chat/Attachments.vue'
-import { checkFile, maxBufferedBytes, maxUploadBytes } from '../src/chat/mediaApi'
+import { checkFile, maxBufferedBytes, maxUploadBytes, upload } from '../src/chat/mediaApi'
 import type { DraftMode, Message } from '../src/chat/model'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -140,6 +140,34 @@ it('descarta envio parcial e exige ação para tentar novamente, sempre como not
   props.mode = 'reply'
   await nextTick()
   expect(document.body.textContent).not.toContain('manual.pdf')
+})
+
+it.each(['session', 'forbidden', undefined])('preserva a rejeição do bloco (%s) se a limpeza falhar', async primary => {
+  ipc.mockResolvedValueOnce('partial').mockRejectedValueOnce(primary).mockRejectedValueOnce('cleanup')
+  const submit = vi.fn()
+  await expect(upload(pdf(), 7, 11, false, new AbortController().signal, submit)).rejects.toBe(primary)
+  expect(ipc).toHaveBeenNthCalledWith(3, 'cancel_upload', { uploadId: 'partial' })
+  expect(ipc).toHaveBeenCalledTimes(3)
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('propaga o erro da limpeza quando a publicação é recusada sem lançar', async () => {
+  const cleanup = new Error('cleanup')
+  ipc.mockResolvedValueOnce('partial').mockResolvedValueOnce(null).mockRejectedValueOnce(cleanup)
+  const submit = vi.fn(() => false)
+  await expect(upload(pdf(), 7, 11, false, new AbortController().signal, submit)).rejects.toBe(cleanup)
+  expect(submit).toHaveBeenCalledExactlyOnceWith('partial')
+  expect(ipc).toHaveBeenNthCalledWith(3, 'cancel_upload', { uploadId: 'partial' })
+  expect(ipc).toHaveBeenCalledTimes(3)
+})
+
+it.each([true, false])('limpa o upload temporário somente se a publicação for recusada (aceite: %s)', async accepted => {
+  ipc.mockResolvedValueOnce('partial').mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+  const submit = vi.fn(() => accepted)
+  await expect(upload(pdf(), 7, 11, false, new AbortController().signal, submit)).resolves.toBe(accepted)
+  expect(submit).toHaveBeenCalledExactlyOnceWith('partial')
+  expect(ipc).toHaveBeenCalledTimes(accepted ? 2 : 3)
+  if (!accepted) expect(ipc).toHaveBeenNthCalledWith(3, 'cancel_upload', { uploadId: 'partial' })
 })
 
 it('troca de modo durante upload não publica anexo privado', async () => {
