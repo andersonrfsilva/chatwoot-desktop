@@ -35,7 +35,7 @@ enum Event {
         #[serde(skip)]
         read: bool,
     },
-    Message { conversation_id: u64, message: Msg },
+    Message { conversation_id: u64, message: Box<Msg> },
 }
 
 type Task = (u64, tauri::async_runtime::JoinHandle<()>);
@@ -213,7 +213,7 @@ fn project(message: &Value, account_id: u64) -> Option<Event> {
         && let Some(conversation_id) = conversation_id
         && let Ok(message) = decode_message(data, conversation_id)
     {
-        return Some(Event::Message { conversation_id, message });
+        return Some(Event::Message { conversation_id, message: Box::new(message) });
     }
     let read = event == "conversation.read" && data["unread_count"].as_u64() == Some(0);
     Some(Event::Refresh { conversation_id, read })
