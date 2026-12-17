@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{
     unreadNotifications: number | null
     mutating: boolean
     query: QueueQuery; threadWarning: boolean
-    page: { next: boolean; loading: boolean }
+    page: { next: boolean; loading: boolean; capped?: boolean }
     hasOlder: boolean; olderLoading: boolean; hasNewer: boolean
     contactState: LoadState; canSend: boolean; pending: readonly PendingMessage[]
     more: () => void; loadOlder: () => Promise<unknown>; returnToTail: () => Promise<unknown>

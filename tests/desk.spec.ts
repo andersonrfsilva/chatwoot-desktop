@@ -232,21 +232,25 @@ test('cursor sem progresso oferece retomada sem inventar um envio pendente', asy
   expect(calls('send_message')).toHaveLength(0)
 })
 
-test('carrega 1.000 conversas ao chegar no fim da lista, sem carregar cada detalhe', async () => {
+test('limita a fila a 300 linhas no DOM e para de pedir páginas', async () => {
   const source = Array.from({ length: 1000 }, (_, i) => row(i + 1))
   const batch = 23
   respond = (command, args) => command === 'list_conversations' ? source.slice((args.page - 1) * batch, args.page * batch) : undefined
   await mount()
   expect(queueRows()).toHaveLength(23)
+  // Measured with jsdom: 328 elements at 23 rows and 627 at 46, so 13 per row and 29 fixed.
+  const perRow = 13, fixed = 29
   await reachEnd()
   expect(queueRows()).toHaveLength(46)
   for (let tries = 0; document.querySelector('.sac-more') && tries < 80; tries++) await reachEnd()
-  expect(queueRows()).toHaveLength(1000)
+  expect(queueRows()).toHaveLength(300)
   expect(document.querySelector('.sac-more')).toBeNull()
+  expect(pick('.sac-queue').querySelector('[role="status"].sac-work-hint')?.textContent).toContain('300 conversas')
   const pages = calls('list_conversations').map(args => args.page)
-  expect(pages).toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
+  expect(pages).toEqual(Array.from({ length: 14 }, (_, i) => i + 1))
   expect(calls('conversation_detail')).toEqual([])
   expect(calls('conversation_messages')).toEqual([])
+  expect(pick('.sac-queue').querySelectorAll('*').length).toBeLessThanOrEqual(300 * perRow + fixed)
 })
 
 test('preserva âncora, carrega contato sob demanda e só marca com foco, visibilidade e ponta lida', async () => {
@@ -642,6 +646,25 @@ test('A/B/A isola eventos, busca, página, notas, respostas e citação sem grav
   expect(draft().value).toBe('Nota interna A')
   expect(JSON.stringify(localStorage)).not.toMatch(/Somente conta|Nota interna|busca restrita/)
   expect(calls('send_message')).toEqual([])
+})
+
+test('restaura 240 linhas ao voltar para a conta', async () => {
+  const source = Array.from({ length: 1000 }, (_, i) => row(i + 1))
+  // One REST page per visual page, so 240 rows is exactly visual page 7.
+  const batch = 30
+  respond = (command, args) => {
+    if (command === 'switch_account') return { kind: 'signedIn', session: { ...session, generation: args.generation + 1, accountId: args.generation === 1 ? 22 : 11 } }
+    if (command === 'list_conversations') return args.generation === 2
+      ? (args.page === 1 ? [row(41, 'B')] : [])
+      : source.slice((args.page - 1) * batch, args.page * batch)
+  }
+  await mount(true)
+  for (let tries = 0; queueRows().length < 240 && tries < 80; tries++) await reachEnd()
+  expect(queueRows()).toHaveLength(240)
+  await switchTo(22, 2)
+  expect(queueRows()).toHaveLength(1)
+  await switchTo(11, 3)
+  expect(queueRows()).toHaveLength(240)
 })
 
 test.each(['recuperar', 'remover'])('citação fora da janela após A/B/A: %s antes de enviar', async action => {

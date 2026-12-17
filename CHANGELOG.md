@@ -4,6 +4,10 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 
 ## [Unreleased]
 
+### Changed
+
+- The queue shows at most 300 conversations; use search, filters or inbox to reach others. Returning to an account restores the position up to that limit.
+
 ## [0.1.0] - 2026-12-17
 
 First stable release, identical in code to 0.1.0-rc.20. Releases ship as source only; build the app as described in the README.

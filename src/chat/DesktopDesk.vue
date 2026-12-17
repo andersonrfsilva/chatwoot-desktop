@@ -16,9 +16,11 @@ const { rows, inboxes, connection, loading, error, inboxError, selectedId, detai
 const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' })
 const pageLimit = 30
+// Bounds DOM and resume work; search, filters and inbox reach conversations beyond it.
+const queueCap = 300
 // page counts "load more" steps since the query started; the visible cap only grows, so a resumed page restores the same rows.
 const page = ref(0)
-const end = computed(() => (page.value + 1) * pageLimit)
+const end = computed(() => Math.min((page.value + 1) * pageLimit, queueCap))
 const summary = shallowRef<Row>()
 let queryRevision = 0
 onBeforeUnmount(() => { queryRevision++ })
@@ -53,7 +55,7 @@ function queue(query: QueueQuery) {
   desk.search.value = query.search
 }
 async function more() {
-  if (loading.value) return
+  if (loading.value || visibleRows.value.length >= queueCap) return
   if (end.value < rows.value.length) { page.value++; return }
   if (!desk.hasMore.value) return
   const revision = queryRevision, before = rows.value.length
@@ -69,8 +71,8 @@ watch(loading, async busy => {
   if (busy || !restoring.value || restoringPages || error.value) return
   restoringPages = true
   const revision = queryRevision
-  // Limit automatic requests even if the server keeps returning more pages.
-  for (let remaining = 5; remaining && page.value < resume.page; remaining--) {
+  // Each step adds a visible row up to queueCap, so this bound holds even with REST pages shorter than pageLimit.
+  for (let remaining = queueCap; remaining && page.value < resume.page; remaining--) {
     const before = page.value
     await more()
     if (revision !== queryRevision || error.value || page.value === before) break
@@ -119,7 +121,10 @@ const live = computed(() => ({
   deleteMessage: desk.deleteMessage,
   query: { filter: desk.filter.value, inboxId: desk.inboxId.value, search: desk.search.value },
   threadWarning: threadError.value === 'failed' && threadState.value === 'ready',
-  page: { next: end.value < rows.value.length || desk.hasMore.value, loading: loading.value },
+  page: {
+    next: visibleRows.value.length < queueCap && (end.value < rows.value.length || desk.hasMore.value),
+    capped: visibleRows.value.length >= queueCap && (rows.value.length > queueCap || desk.hasMore.value), loading: loading.value,
+  },
   hasOlder: desk.hasOlder.value && threadState.value === 'ready', olderLoading: desk.olderLoading.value || threadLoading.value, hasNewer: desk.hasNewer.value,
   contactState: contactState.value, canSend: desk.canSend.value, pending: desk.pending.value,
   contactId: detail.value?.contactId, renameContact: desk.renameContact,

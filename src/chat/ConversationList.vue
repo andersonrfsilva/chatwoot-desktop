@@ -9,7 +9,7 @@ const props = defineProps<{
   unreadKey: string
   resume?: { queueTop: number }
   rows: readonly Conversation[]; inboxes: readonly Choice[]; query: QueueQuery; state: LoadState; selected: number | null
-  page?: { next: boolean; loading: boolean }; inboxError?: boolean
+  page?: { next: boolean; loading: boolean; capped?: boolean }; inboxError?: boolean
 }>()
 const emit = defineEmits<{ query: [QueueQuery]; select: [number, HTMLButtonElement]; retry: []; more: []; queueTop: [number] }>()
 const list = useTemplateRef('list')
@@ -81,6 +81,7 @@ function change(value: Partial<QueueQuery>) { emit('query', { ...props.query, ..
       <div v-if="state === 'ready' && visibleRows.length && page?.next" ref="sentinel" class="sac-more" role="status">
         {{ page.loading ? 'Carregando mais conversas…' : '' }}
       </div>
+      <p v-if="state === 'ready' && page?.capped" class="sac-work-hint" role="status">Mostrando as primeiras 300 conversas. Use a busca, os filtros ou a caixa para encontrar outras.</p>
       <div v-if="!(state === 'ready' && visibleRows.length)" class="sac-state" role="status"><Icon name="inbox" />
         <strong>{{ { ready: 'Nenhuma conversa', unavailable: 'Fila indisponível', loading: 'Carregando conversas…', error: 'Não foi possível carregar a fila', forbidden: 'Sem acesso à fila' }[state] }}</strong>
         <p v-if="state === 'ready'">Altere a busca ou os filtros para ver outras conversas.</p>
