@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to Chatwoot Desktop are recorded here. Versions follow [Semantic Versioning](https://semver.org/): patch releases fix bugs, minor releases add features, and the major version stays at 0 while the Chatwoot API contract (4.20.3) may still change compatibility.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-17
+
+First stable release, identical in code to 0.1.0-rc.20. Releases ship as source only; build the app as described in the README.
+
+### Added
+
+- Agent sign-in with two-factor authentication, an optional saved session in the system credential store, and account switching.
+- A queue with server search, inbox and status filters, unread-first ordering, and contact details with conversation history.
+- Replies and private notes with WhatsApp formatting, quotes, reactions, edits, deletion, attachments up to 40 MiB, audio recording and video streaming.
+- Recovery after reconnection without duplicate messages, plus checks for sends whose delivery is uncertain.
+- Desktop alerts on Linux, macOS and Windows for every incoming message, for Chatwoot notices (assignment, mention, new conversation and missed SLA, following the push notifications selected in the agent's Chatwoot profile), or for both without repeating the same message. Each alert title names its type and conversation, and the personal notice count updates live.
