@@ -157,6 +157,7 @@ pub(crate) struct Notice {
     pub(crate) conversation_id: u64,
     pub(crate) message_id: Option<u64>,
     pub(crate) created_at: u64,
+    pub(crate) incoming: bool,
     body: String,
 }
 
@@ -171,8 +172,10 @@ impl Notice {
         let message_id = actor["id"].as_u64().filter(|id| valid_id(*id) && kind.message()
             && actor["conversation_id"].as_u64() == Some(conversation_id));
         let created_at = if message_id.is_some() { actor["created_at"].as_u64() } else { v["created_at"].as_u64() }?;
+        // Conversation unread_count only counts incoming messages; notes and outgoing replies also notify.
+        let incoming = message_id.is_some() && actor["message_type"].as_u64() == Some(0);
         let body = v["push_message_body"].as_str().unwrap_or("").to_owned();
-        Some(Self { id, kind, conversation_id, message_id, created_at, body })
+        Some(Self { id, kind, conversation_id, message_id, created_at, incoming, body })
     }
 }
 
@@ -312,8 +315,8 @@ pub(crate) fn notice(app: &AppHandle, generation: u64, n: &Notice, scope: &watch
         (enabled, body(alerts.preview, &n.body, n.kind.fallback()))
     };
     let target = Open { generation, conversation_id: n.conversation_id };
-    // Assignment, creation and SLA alerts do not depend on the conversation being unread.
-    deliver_alert(app, target, n.message_id.map(|_| n.created_at), n.kind.title(n.conversation_id), text, enabled, scope);
+    // Only incoming messages raise unread_count; assignment, creation, SLA, private-note mentions and outgoing replies skip the check.
+    deliver_alert(app, target, n.incoming.then_some(n.created_at), n.kind.title(n.conversation_id), text, enabled, scope);
 }
 
 fn deliver_alert(app: &AppHandle, target: Open, check_unread: Option<u64>, title: String, text: String,
@@ -384,8 +387,23 @@ mod tests {
         json!({
             "id": 31, "notification_type": kind, "primary_actor_type": "Conversation", "primary_actor_id": 9041,
             "primary_actor": {"id": conversation}, "read_at": null, "created_at": 31, "push_message_body": "Pessoa Teste: olá",
-            "secondary_actor": {"id": 905, "conversation_id": message_conversation, "created_at": 30},
+            "secondary_actor": {"id": 905, "conversation_id": message_conversation, "created_at": 30, "message_type": 0, "private": false},
         })
+    }
+
+    #[test]
+    fn desktop_notice_unread_check_only_for_incoming() {
+        let mut mention = notification("conversation_mention", 41, 41);
+        mention["secondary_actor"]["message_type"] = json!(1);
+        mention["secondary_actor"]["private"] = json!(true);
+        let mention = Notice::decode(&mention).unwrap();
+        assert_eq!((mention.message_id, mention.incoming), (Some(905), false));
+        let assigned = Notice::decode(&notification("assigned_conversation_new_message", 41, 41)).unwrap();
+        assert_eq!((assigned.message_id, assigned.incoming), (Some(905), true));
+        let mut reply = notification("assigned_conversation_new_message", 41, 41);
+        reply["secondary_actor"]["message_type"] = json!(1);
+        assert!(!Notice::decode(&reply).unwrap().incoming);
+        assert!(!Notice::decode(&notification("conversation_assignment", 41, 41)).unwrap().incoming);
     }
 
     fn incoming_msg(conversation: u64, id: u64) -> Msg {
