@@ -10,7 +10,7 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 
 ## [0.1.0] - 2026-12-17
 
-First stable release, identical in code to 0.1.0-rc.20. Releases ship as source only; build the app as described in the README.
+First stable release, identical in code to 0.1.0-rc.20. The GitHub release includes an ad hoc signed macOS universal app. For Linux and Windows, build the app as described in the README.
 
 ### Added
 
