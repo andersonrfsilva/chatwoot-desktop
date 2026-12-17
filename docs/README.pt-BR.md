@@ -73,7 +73,7 @@ Se a mensagem citada ainda não estiver visível no histórico carregado, **o en
 | Preferências e envios pendentes | Tema, filtros e preferências dos painéis podem sobreviver ao reinício. Os avisos locais de envio pendente guardam identificadores, o tipo de mensagem e a referência ao histórico, sem o texto nem o arquivo. |
 | Arquivos baixados | Continuam em Downloads após sair da conta. Remova-os separadamente quando não forem mais necessários. |
 
-Em **Alertas desta conta**, deixe **Mostrar prévia do conteúdo na tela** desmarcado se outras pessoas puderem ver suas notificações.
+Em **Alertas desta conta**, **Origem dos alertas** oferece toda mensagem recebida, **Avisos do Chatwoot** (atribuição, menção, conversa nova e SLA vencido, conforme as notificações push marcadas no seu perfil do Chatwoot) ou os dois, sem repetir a mesma mensagem. A prévia continua desligada por padrão: deixe **Mostrar prévia do conteúdo na tela** desmarcado se outras pessoas puderem ver suas notificações.
 
 ## Compilar e executar
 

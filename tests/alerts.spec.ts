@@ -13,6 +13,7 @@ const settle = () => new Promise<void>(done => setTimeout(done, 0))
 const button = (name: string) => [...document.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === name || node.textContent?.trim() === name)!
 const check = (index: number) => document.querySelectorAll<HTMLInputElement>('.preferences input')[index]
 const dialog = () => document.querySelector('dialog')!
+const alertsKey = 'chatwoot:https://a.test:sac:alerts:7:4'
 const row = (id: number) => ({ id, name: `Pessoa ${id}`, inboxId: 1, contactId: 1, createdAt: 1, canReply: true, unread: 1, preview: '', status: 'open', labels: [] })
 async function select(index: number) {
   document.querySelectorAll<HTMLButtonElement>('.sac-row')[index].click()
@@ -92,9 +93,10 @@ test('permissão apenas por gesto, negação não habilita nem revela conteúdo'
   await settle()
   expect(check(0).checked).toBe(false)
   expect(check(2).disabled).toBe(true)
+  expect(check(5).disabled).toBe(true)
   expect(dialog().textContent).toContain('Permissão negada')
   expect(calls('configure_alerts').every(item => !item.enabled && !item.preview)).toBe(true)
-  check(3).click()
+  check(6).click()
   await settle()
   expect(calls('set_autostart')).toEqual([{ enabled: true }])
 })
@@ -104,7 +106,7 @@ test('consentimento e som persistem por agente e conta, prévia opt-in; históri
   await click('Configurações')
   check(0).click()
   await settle()
-  check(1).click()
+  check(4).click()
   await settle()
   expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, preview: false, sound: true, conversationId: null })
   dialog().close()
@@ -128,7 +130,7 @@ test('consentimento e som persistem por agente e conta, prévia opt-in; históri
   }
   expect(calls('enable_alerts')).toHaveLength(1)
   await click('Configurações')
-  check(2).click()
+  check(5).click()
   await settle()
   expect(calls('configure_alerts').at(-1).preview).toBe(true)
   check(0).click()
@@ -136,6 +138,56 @@ test('consentimento e som persistem por agente e conta, prévia opt-in; históri
   expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: false, sound: false, preview: false })
   handlers.get('desktop-open')!({ payload: { generation: 8, conversationId: 99 } })
   expect(dialog().open).toBe(true)
+})
+
+test('preferências antigas mantêm toda mensagem recebida e a troca de origem persiste', async () => {
+  await mount()
+  localStorage.setItem(alertsKey, JSON.stringify({ enabled: true, sound: false, preview: false }))
+  app!.unmount()
+  await mount()
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, source: 'messages' })
+  await click('Configurações')
+  expect(dialog().textContent).toContain('Origem dos alertas')
+  expect([1, 2, 3].map(index => check(index).checked)).toEqual([true, false, false])
+  check(3).click()
+  await settle()
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, source: 'both' })
+  expect(JSON.parse(localStorage.getItem(alertsKey)!)).toMatchObject({ enabled: true, source: 'both' })
+  check(0).click()
+  await settle()
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: false, source: 'both' })
+  expect(check(1).disabled).toBe(true)
+})
+
+test('primeira ativação avisa pelas duas origens e mostra a falha do comando', async () => {
+  let reason: string | undefined
+  await mount(7, 4, cmd => reason && cmd === 'configure_alerts' ? Promise.reject(reason) : undefined)
+  await click('Configurações')
+  check(0).click()
+  await settle()
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, source: 'both' })
+  expect(check(3).checked).toBe(true)
+  reason = 'Não foi possível ler suas preferências de notificação do Chatwoot.'
+  check(2).click()
+  await settle()
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, source: 'personal' })
+  expect(dialog().textContent).toContain(reason)
+  expect(JSON.parse(localStorage.getItem(alertsKey)!).source).toBe('personal')
+  reason = 'stale'
+  check(1).click()
+  await settle()
+  expect(dialog().textContent).toContain('Não foi possível confirmar os alertas')
+  expect(dialog().textContent).not.toContain('stale')
+})
+
+test('aviso pessoal pelo canal atualiza a contagem sem recarregar', async () => {
+  await mount()
+  await click('Avisos')
+  expect(dialog().textContent).toContain('Avisos pessoais não lidos: 6')
+  cable({ kind: 'notice', unreadCount: 9 })
+  await settle()
+  expect(dialog().textContent).toContain('Avisos pessoais não lidos: 9')
+  expect(calls('unread_notifications')).toHaveLength(1)
 })
 
 test('clique revalidado abre fora da fila; geração antiga, sessão encerrada e login não acionam conversa nem instalação', async () => {

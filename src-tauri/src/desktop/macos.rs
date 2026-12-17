@@ -1,4 +1,3 @@
-use super::TITLE;
 use block2::{DynBlock, RcBlock};
 use objc2::{ClassType, define_class, msg_send, rc::Retained, runtime::{Bool, ProtocolObject}};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
@@ -82,7 +81,7 @@ pub(super) async fn permission() -> bool {
     rx.await.unwrap_or(false)
 }
 
-pub(super) async fn notify(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
+pub(super) async fn notify(title: &str, text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
     if !bundled() { return false; }
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else { return false };
     let key = format!("{}-{}", std::process::id(), now.as_nanos());
@@ -90,7 +89,7 @@ pub(super) async fn notify(text: &str, sound: bool, cancel: impl Future<Output =
     CLICKS.lock().unwrap().insert(key.clone(), tx);
     {
         let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(TITLE));
+        content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(text));
         if sound { content.setSound(Some(&UNNotificationSound::defaultSound())); }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&key), &content, None);

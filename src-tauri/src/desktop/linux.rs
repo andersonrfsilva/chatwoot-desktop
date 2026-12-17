@@ -17,11 +17,11 @@ pub(super) async fn permission() -> bool {
     caps.is_ok_and(|caps| caps.iter().any(|cap| cap == "actions"))
 }
 
-pub(super) async fn notify(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
-    deliver(text, sound, cancel).await.unwrap_or(false)
+pub(super) async fn notify(title: &str, text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
+    deliver(title, text, sound, cancel).await.unwrap_or(false)
 }
 
-async fn deliver(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> zbus::Result<bool> {
+async fn deliver(title: &str, text: &str, sound: bool, cancel: impl Future<Output = ()>) -> zbus::Result<bool> {
     let connection = Connection::session().await?;
     let proxy = service(&connection).await?;
     let mut signals = proxy.receive_all_signals().await?;
@@ -31,7 +31,7 @@ async fn deliver(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> z
     let actions = vec!["default", "Mostrar"];
     tokio::pin!(cancel);
     tokio::select! { biased; _ = &mut cancel => return Ok(false), _ = std::future::ready(()) => {} }
-    let id: u32 = proxy.call("Notify", &(TITLE, 0u32, "", TITLE, text.as_str(), actions, hints, -1i32)).await?;
+    let id: u32 = proxy.call("Notify", &(TITLE, 0u32, "", title, text.as_str(), actions, hints, -1i32)).await?;
     let timeout = tokio::time::sleep(Duration::from_secs(300));
     tokio::pin!(timeout);
     let clicked = loop {

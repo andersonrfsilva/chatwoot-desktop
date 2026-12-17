@@ -21,5 +21,10 @@
     {"event":"assignee.changed","data":{"account_id":11,"id":41,"meta":{"assignee":{"id":8}}}},
     {"event":"notification.created","data":{"account_id":11,"unread_count":1,"count":1,"notification":{"id":17,"primary_actor_type":"Conversation","primary_actor_id":41,"read_at":null}}},
     {"event":"message.created","data":{"account_id":22,"id":900,"conversation_id":41,"private":false}}
+  ],
+  "notifications": [
+    {"event":"notification.created","data":{"account_id":11,"unread_count":2,"count":5,"notification":{"id":31,"notification_type":"assigned_conversation_new_message","primary_actor_type":"Conversation","primary_actor_id":9041,"primary_actor":{"id":41,"inbox_id":3,"status":"open"},"secondary_actor":{"id":905,"conversation_id":41,"content":"Olá, preciso de ajuda","message_type":0,"created_at":30,"private":false},"push_message_title":"Pessoa Teste: Olá, preciso de ajuda","push_message_body":"Pessoa Teste: Olá, preciso de ajuda","read_at":null,"snoozed_until":null,"created_at":31,"last_activity_at":31,"account_id":11,"user":{"id":7,"name":"Agente Teste"}}}},
+    {"event":"notification.created","data":{"account_id":11,"unread_count":3,"count":6,"notification":{"id":32,"notification_type":"conversation_assignment","primary_actor_type":"Conversation","primary_actor_id":9042,"primary_actor":{"id":42,"inbox_id":3,"status":"open"},"secondary_actor":{"id":8,"name":"Supervisor Teste","type":"user"},"push_message_title":"Conversa #42 atribuída","push_message_body":"Supervisor Teste: Conversa #42 atribuída a você","read_at":null,"snoozed_until":null,"created_at":40,"last_activity_at":40,"account_id":11,"user":{"id":7,"name":"Agente Teste"}}}},
+    {"event":"notification.deleted","data":{"account_id":11,"unread_count":2,"count":5,"notification":{"id":31}}}
   ]
 }

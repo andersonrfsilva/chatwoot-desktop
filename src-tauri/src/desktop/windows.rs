@@ -66,7 +66,7 @@ fn enabled_notifier() -> Result<Option<ToastNotifier>> {
     let setting = match notifier.Setting() {
         // Like ToastNotifierCompat, prime an unpackaged sender before its first Setting query.
         Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => {
-            let probe = make_toast("Notificações", false, Duration::from_secs(15))?;
+            let probe = make_toast(TITLE, "Notificações", false, Duration::from_secs(15))?;
             probe.SetSuppressPopup(true)?;
             probe.SetGroup(h!("registration"))?;
             probe.SetTag(h!("initial"))?;
@@ -83,11 +83,11 @@ pub(super) async fn permission() -> bool {
     matches!(enabled_notifier(), Ok(Some(_)))
 }
 
-fn content(text: &str, sound: bool) -> Result<XmlDocument> {
+fn content(title: &str, text: &str, sound: bool) -> Result<XmlDocument> {
     let xml = XmlDocument::new()?;
     xml.LoadXml(h!("<toast><visual><binding template=\"ToastGeneric\"><text/><text/></binding></visual></toast>"))?;
     let nodes = xml.GetElementsByTagName(h!("text"))?;
-    nodes.Item(0)?.SetInnerText(&TITLE.into())?;
+    nodes.Item(0)?.SetInnerText(&title.into())?;
     nodes.Item(1)?.SetInnerText(&text.into())?;
     if !sound {
         let audio = xml.CreateElement(h!("audio"))?;
@@ -97,12 +97,12 @@ fn content(text: &str, sound: bool) -> Result<XmlDocument> {
     Ok(xml)
 }
 
-pub(super) async fn notify(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
-    deliver(text, sound, cancel).await.unwrap_or(false)
+pub(super) async fn notify(title: &str, text: &str, sound: bool, cancel: impl Future<Output = ()>) -> bool {
+    deliver(title, text, sound, cancel).await.unwrap_or(false)
 }
 
-fn make_toast(text: &str, sound: bool, ttl: Duration) -> Result<ToastNotification> {
-    let toast = ToastNotification::CreateToastNotification(&content(text, sound)?)?;
+fn make_toast(title: &str, text: &str, sound: bool, ttl: Duration) -> Result<ToastNotification> {
+    let toast = ToastNotification::CreateToastNotification(&content(title, text, sound)?)?;
     toast.SetNotificationMirroring(NotificationMirroring::Disabled)?;
     // WinRT ticks are 100 ns since 1601. Expire even if the process terminates.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -112,9 +112,9 @@ fn make_toast(text: &str, sound: bool, ttl: Duration) -> Result<ToastNotificatio
     Ok(toast)
 }
 
-async fn deliver(text: &str, sound: bool, cancel: impl Future<Output = ()>) -> Result<bool> {
+async fn deliver(title: &str, text: &str, sound: bool, cancel: impl Future<Output = ()>) -> Result<bool> {
     let Some(notifier) = enabled_notifier()? else { return Ok(false); };
-    let toast = make_toast(text, sound, TTL)?;
+    let toast = make_toast(title, text, sound, TTL)?;
     // Opaque tags let cancellation also remove a banner already in Action Center.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let tag = HSTRING::from(format!("{:x}", NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -192,7 +192,7 @@ async fn unpackaged_toast_history() -> Result<()> {
         observed = true;
     };
     let clicked = tokio::time::timeout(Duration::from_secs(10),
-        deliver("Teste de notificação", false, cancel)).await.expect("toast absent from history")?;
+        deliver(TITLE, "Teste de notificação", false, cancel)).await.expect("toast absent from history")?;
     assert!(observed && !clicked, "toast ended before cancellation");
     tokio::time::timeout(Duration::from_secs(5), wait_for_message(false)).await
         .expect("toast still in history after cancellation")?;
@@ -204,11 +204,11 @@ async fn unpackaged_toast_history() -> Result<()> {
 fn preview_stays_literal_and_cannot_enable_audio() -> Result<()> {
     initialize()?;
     let text = "Olá & </text><audio silent=\"false\"/>";
-    let xml = content(text, false)?;
+    let xml = content(TITLE, text, false)?;
     assert_eq!(xml.GetElementsByTagName(h!("text"))?.Item(1)?.InnerText()?.to_string(), text);
     let audio = xml.GetElementsByTagName(h!("audio"))?;
     assert_eq!(audio.Length()?, 1);
     assert_eq!(audio.Item(0)?.Attributes()?.GetNamedItem(h!("silent"))?.InnerText()?.to_string(), "true");
-    assert_eq!(content(text, true)?.GetElementsByTagName(h!("audio"))?.Length()?, 0);
+    assert_eq!(content(TITLE, text, true)?.GetElementsByTagName(h!("audio"))?.Length()?, 0);
     Ok(())
 }

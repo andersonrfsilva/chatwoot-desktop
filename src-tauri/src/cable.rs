@@ -36,6 +36,13 @@ enum Event {
         read: bool,
     },
     Message { conversation_id: u64, message: Box<Msg> },
+    // The Vue side only receives the personal count, never notification content.
+    Notice {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unread_count: Option<u64>,
+        #[serde(skip)]
+        notice: Option<Box<crate::desktop::Notice>>,
+    },
 }
 
 type Task = (u64, tauri::async_runtime::JoinHandle<()>);
@@ -79,6 +86,7 @@ pub async fn start_cable(
                 if session_cancel.has_changed().unwrap_or(true) { return false; }
                 match &event {
                     Event::Message { message, .. } => crate::desktop::incoming(&app, generation, message, &session_cancel),
+                    Event::Notice { notice: Some(notice), .. } => crate::desktop::notice(&app, generation, notice, &session_cancel),
                     Event::Refresh { conversation_id: Some(id), read: true } => crate::desktop::dismiss(&app, generation, *id),
                     _ => {}
                 }
@@ -200,6 +208,11 @@ fn project(message: &Value, account_id: u64) -> Option<Event> {
     let data = &message["data"];
     if positive_id(&data["account_id"]) != Some(account_id) { return None; }
     let event = message["event"].as_str()?;
+    if let "notification.created" | "notification.updated" | "notification.deleted" = event {
+        let unread_count = data["unread_count"].as_u64().filter(|n| *n == 0 || valid_id(*n));
+        let notice = if event == "notification.created" { crate::desktop::Notice::decode(&data["notification"]).map(Box::new) } else { None };
+        return Some(Event::Notice { unread_count, notice });
+    }
     let conversation_id = match event {
         "message.created" | "message.updated" => positive_id(&data["conversation_id"]),
         "conversation.created" | "conversation.updated" | "conversation.status_changed" | "conversation.read" | "assignee.changed" => positive_id(&data["id"]),
@@ -237,11 +250,33 @@ mod tests {
         assert_eq!(serde_json::to_value(CableEvent { generation: 3, event: projected }).unwrap(),
             json!({"kind":"refresh","generation":3,"conversationId":41}));
         assert!(project(&messages[5], 11).is_none());
-        assert!(project(&messages[4], 11).is_none());
+        assert!(matches!(project(&messages[4], 11), Some(Event::Notice { unread_count: Some(1), notice: None })));
         let event = project(&messages[1], 11).unwrap();
         let payload = serde_json::to_value(event).unwrap();
         assert_eq!(payload["message"]["echoId"], "teste-envio-1");
         assert!(payload["message"].get("account_id").is_none());
+    }
+
+    #[test]
+    fn cable_projects_personal_notifications() {
+        let fixture = fixture();
+        let frames = fixture["notifications"].as_array().unwrap();
+        let payloads: Vec<Value> = frames.iter()
+            .map(|frame| serde_json::to_value(CableEvent { generation: 3, event: project(frame, 11).unwrap() }).unwrap()).collect();
+        assert_eq!(payloads, [
+            json!({"kind":"notice","generation":3,"unreadCount":2}),
+            json!({"kind":"notice","generation":3,"unreadCount":3}),
+            json!({"kind":"notice","generation":3,"unreadCount":2}),
+        ]);
+        let Some(Event::Notice { notice: Some(message), .. }) = project(&frames[0], 11) else { panic!("message notice") };
+        assert_ne!(frames[0]["data"]["notification"]["primary_actor_id"], json!(message.conversation_id));
+        assert_eq!((message.id, message.conversation_id, message.message_id, message.created_at), (31, 41, Some(905), 30));
+        let Some(Event::Notice { notice: Some(assigned), .. }) = project(&frames[1], 11) else { panic!("assignment notice") };
+        assert_eq!((assigned.id, assigned.conversation_id, assigned.message_id), (32, 42, None));
+        assert!(matches!(project(&frames[2], 11), Some(Event::Notice { notice: None, .. })));
+        let mut other = frames[0].clone();
+        other["data"]["account_id"] = json!(22);
+        assert!(project(&other, 11).is_none());
     }
 
     #[tokio::test]

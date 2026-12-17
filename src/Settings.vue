@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { desktopApi, type AlertPrefs, type Session, type UpdateStatus } from './api'
+import { desktopApi, type AlertPrefs, type AlertSource, type Session, type UpdateStatus } from './api'
 import { scopedKey } from './preferences'
 
 defineOptions({ name: 'DesktopSettings' })
@@ -9,7 +9,12 @@ const props = defineProps<{ session: Session; conversationId: number | null; bus
 const emit = defineEmits<{ open: [number]; installing: [boolean]; expired: []; forbidden: [number] }>()
 const { generation, userId, accountId } = props.session
 const key = scopedKey(`sac:alerts:${userId}:${accountId}`)
-const prefs = ref<AlertPrefs>({ enabled: false, sound: false, preview: false })
+const sources: Record<AlertSource, string> = {
+  messages: 'Toda mensagem recebida',
+  personal: 'Avisos do Chatwoot (atribuição, menção, SLA, conforme suas preferências no Chatwoot)',
+  both: 'Os dois, sem repetir',
+}
+const prefs = ref<AlertPrefs>({ enabled: false, sound: false, preview: false, source: 'both' })
 const warning = ref('')
 const alertError = ref('')
 const changing = ref(false)
@@ -28,7 +33,9 @@ onBeforeUnmount(() => {
 
 try {
   const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
-  if (saved?.enabled === true) prefs.value = { enabled: true, sound: saved.sound === true, preview: saved.preview === true }
+  // Preferências anteriores à escolha de origem mantêm o aviso de toda mensagem recebida.
+  const source: AlertSource = Object.hasOwn(sources, saved?.source) ? saved.source : 'messages'
+  if (saved?.enabled === true) prefs.value = { enabled: true, sound: saved.sound === true, preview: saved.preview === true, source }
 } catch { warning.value = 'Não foi possível ler as preferências locais.' }
 
 // Serializar mudanças de conversa e de privacidade para não reaplicar um estado antigo.
@@ -38,27 +45,42 @@ function configure() {
     if (disposed) return
     await desktopApi.configure(generation, props.conversationId, prefs.value)
     alertError.value = ''
-  }).catch(() => { alertError.value = 'Não foi possível confirmar os alertas. Confira as permissões do sistema.' })
+  }).catch((reason) => {
+    // Mensagens do comando são frases em pt-BR; códigos internos ('stale', 'failed') ficam com o texto genérico.
+    alertError.value = typeof reason === 'string' && reason.includes(' ') ? reason : 'Não foi possível confirmar os alertas. Confira as permissões do sistema.'
+  })
   return applied
+}
+function save() {
+  try {
+    localStorage.removeItem(key)
+    if (prefs.value.enabled) localStorage.setItem(key, JSON.stringify(prefs.value))
+  } catch { warning.value = 'Não foi possível salvar a preferência. Confira os alertas no próximo acesso.' }
 }
 watch(() => props.conversationId, () => { if (prefs.value.enabled) void configure() })
 void configure()
 
-async function toggle(option: keyof AlertPrefs) {
+async function toggle(option: Exclude<keyof AlertPrefs, 'source'>) {
   if (changing.value) return
   changing.value = true
   try {
     if (option === 'enabled' && !prefs.value.enabled) await desktopApi.permit()
     if (disposed) return
-    if (option === 'enabled' && prefs.value.enabled) prefs.value = { enabled: false, sound: false, preview: false }
+    if (option === 'enabled' && prefs.value.enabled) prefs.value = { enabled: false, sound: false, preview: false, source: 'both' }
     else prefs.value[option] = !prefs.value[option]
-    try {
-      localStorage.removeItem(key)
-      if (prefs.value.enabled) localStorage.setItem(key, JSON.stringify(prefs.value))
-    } catch { warning.value = 'Não foi possível salvar a preferência. Confira os alertas no próximo acesso.' }
+    save()
     await configure()
   } catch { alertError.value = 'Permissão negada ou indisponível. Confira os alertas nas configurações do sistema.' }
   finally { changing.value = false }
+}
+async function choose(source: AlertSource) {
+  if (changing.value || !prefs.value.enabled || prefs.value.source === source) return
+  changing.value = true
+  try {
+    prefs.value.source = source
+    save()
+    await configure()
+  } finally { changing.value = false }
 }
 void listen<{ generation: number; conversationId: number }>('desktop-open', ({ payload }) => {
   if (!disposed && prefs.value.enabled && payload.generation === generation && Number.isSafeInteger(payload.conversationId) && payload.conversationId > 0) emit('open', payload.conversationId)
@@ -123,8 +145,15 @@ async function quit() {
   <div class="preferences">
     <section>
       <h3>Alertas desta conta</h3>
-      <label v-for="(text, option) in { enabled: 'Avisar ao receber mensagens', sound: 'Tocar som', preview: 'Mostrar prévia do conteúdo na tela' }" :key="option">
-        <input type="checkbox" :checked="prefs[option]" :disabled="changing || installing || (option !== 'enabled' && !prefs.enabled)" @change="($event.target as HTMLInputElement).checked = prefs[option]; toggle(option)">{{ text }}
+      <label><input type="checkbox" :checked="prefs.enabled" :disabled="changing || installing" @change="($event.target as HTMLInputElement).checked = prefs.enabled; toggle('enabled')">Avisar neste computador</label>
+      <fieldset>
+        <legend>Origem dos alertas</legend>
+        <label v-for="(text, source) in sources" :key="source">
+          <input type="radio" name="alert-source" :value="source" :checked="prefs.source === source" :disabled="changing || installing || !prefs.enabled" @change="choose(source)">{{ text }}
+        </label>
+      </fieldset>
+      <label v-for="(text, option) in { sound: 'Tocar som', preview: 'Mostrar prévia do conteúdo na tela' }" :key="option">
+        <input type="checkbox" :checked="prefs[option]" :disabled="changing || installing || !prefs.enabled" @change="($event.target as HTMLInputElement).checked = prefs[option]; toggle(option)">{{ text }}
       </label>
       <p v-if="alertError" role="alert">{{ alertError }}</p>
     </section>
@@ -145,6 +174,8 @@ async function quit() {
 <style scoped>
 section { margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--sac-line); display: grid; gap: .5rem; }
 h3 { font-size: .95rem; }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: .25rem; }
+legend { font-size: .875rem; color: var(--sac-muted); }
 .preferences label { display: flex; align-items: center; min-height: 1.8rem; }
 input { width: 1.1rem; height: 1.1rem; accent-color: var(--sac-accent); }
 p { font-size: .875rem; color: var(--sac-muted); }

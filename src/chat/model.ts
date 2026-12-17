@@ -61,8 +61,8 @@ export type Msg = {
   kind: Message['kind']; echoId?: string; status?: string
 }
 export type CableEvent = {
-  generation: number; kind: 'online' | 'offline' | 'rejected' | 'refresh' | 'message'
-  conversationId?: number; message?: Msg
+  generation: number; kind: 'online' | 'offline' | 'rejected' | 'refresh' | 'message' | 'notice'
+  conversationId?: number; message?: Msg; unreadCount?: number
 }
 export type ContactHistory = {
   email?: string; phone?: string

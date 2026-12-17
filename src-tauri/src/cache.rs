@@ -1,7 +1,7 @@
 use super::{AuthResult, Sessions, valid_id};
 use crate::http::Resource;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{fs, io, path::{Path, PathBuf}, sync::Arc};
+use std::{collections::HashSet, fs, io, path::{Path, PathBuf}, sync::Arc};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use tokio::sync::Mutex;
@@ -136,6 +136,12 @@ impl Sessions {
     pub(super) async fn unread(&self, generation: u64) -> Result<u64, &'static str> {
         let body = self.resource(generation, Resource::Notifications, &[], None, None).await?;
         body["data"]["meta"]["unread_count"].as_u64().filter(|n| *n == 0 || valid_id(*n)).ok_or("failed")
+    }
+
+    pub(crate) async fn push_flags(&self, generation: u64) -> Result<HashSet<String>, &'static str> {
+        let body = self.resource(generation, Resource::NotificationSettings, &[], None, None).await?;
+        body["selected_push_flags"].as_array().ok_or("failed")?.iter()
+            .map(|flag| flag.as_str().map(str::to_owned).ok_or("failed")).collect()
     }
 }
 

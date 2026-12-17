@@ -678,7 +678,15 @@ export function useDesk(session: Session, revalidate: () => void) {
         }
         if (msg.deleted) confirmDeletion(msg.conversationId, msg.id)
         else refreshForMessage(msg)
+        break
       }
+      case 'notice':
+        // Invalidar uma leitura REST antiga ainda em voo.
+        if (Number.isSafeInteger(event.unreadCount) && event.unreadCount! >= 0) {
+          ++notificationRequest
+          unreadNotifications.value = event.unreadCount!
+        }
+        break
     }
   }
 

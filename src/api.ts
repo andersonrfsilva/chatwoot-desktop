@@ -65,7 +65,8 @@ export const deskApi = {
   stop: (generation: number) => invoke<void>('stop_cable', { generation }),
 }
 
-export type AlertPrefs = { enabled: boolean; sound: boolean; preview: boolean }
+export type AlertSource = 'messages' | 'personal' | 'both'
+export type AlertPrefs = { enabled: boolean; sound: boolean; preview: boolean; source: AlertSource }
 export type UpdateStatus = {
   state: 'disabled' | 'managed' | 'checking' | 'current' | 'available' | 'error' | 'installing' | 'installed'
   version: string | null

@@ -475,6 +475,29 @@ fn recovery_cache_confirmed_generation_personal_count_and_purge() {
 }
 
 #[test]
+fn session_push_flags_require_string_list_and_current_account() {
+    use crate::http::Resource::NotificationSettings;
+    tauri::async_runtime::block_on(async {
+        let s = sessions([
+            begin(accepted()), profile(11,T,None),
+            resource(NotificationSettings, 11, 200, json!({"id":3,"user_id":7,"account_id":11,
+                "all_push_flags":["push_conversation_assignment","push_conversation_mention"],
+                "selected_push_flags":["push_conversation_assignment"],"selected_email_flags":["email_conversation_mention"]})),
+            resource(NotificationSettings, 11, 200, json!({"selected_push_flags":["push_conversation_assignment", 5]})),
+            switch(22, T, Ok(Reply::test(200, Value::Null, None))), profile(22,T,None),
+            resource(NotificationSettings, 22, 401, Value::Null),
+            step(Route::Profile, Some(T), None, Ok(Reply::test(401, Value::Null, None))),
+        ], Ok(None));
+        let first = confirmed(login(&s,false).await,11).generation;
+        assert_eq!(s.push_flags(first).await, Ok(["push_conversation_assignment".to_owned()].into()));
+        assert_eq!(s.push_flags(first).await, Err("failed"));
+        let second = confirmed(s.switch(22,first).await,22).generation;
+        assert_eq!(s.push_flags(second).await, Err("session"));
+        assert!(matches!(&s.http, Http::Mock(steps) if steps.lock().unwrap().is_empty()));
+    });
+}
+
+#[test]
 fn cache_unavailable_does_not_block_or_replay_send() {
     use crate::{http::Resource, messages::send_text};
     tauri::async_runtime::block_on(async {

@@ -73,7 +73,7 @@ If a quoted message is missing from the loaded history, **you cannot send the re
 | Preferences and pending sends | Theme, filters and panel preferences may persist across restarts. Local pending-send notices store identifiers, message type and a history reference, not the message text or file. |
 | Downloads | Files remain in Downloads after sign-out. Delete them separately when no longer needed. |
 
-Under **Alertas desta conta** (account alerts), leave **Mostrar prévia do conteúdo na tela** (show content previews) unchecked if others can see your notifications.
+Under **Alertas desta conta** (account alerts), **Origem dos alertas** (alert source) offers every incoming message, **Avisos do Chatwoot** (Chatwoot notices: assignment, mention, new conversation and missed SLA, following the push notifications checked in your Chatwoot profile), or both without repeating the same message. Content previews stay off by default: leave **Mostrar prévia do conteúdo na tela** (show content previews) unchecked if others can see your notifications.
 
 ## Build and run
 

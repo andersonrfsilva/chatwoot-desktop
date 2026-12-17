@@ -46,7 +46,7 @@ pub enum Route {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Resource {
     Conversations, Search, Inboxes, Conversation(u64), Contact(u64), RenameContact(u64), History(u64),
-    Notifications,
+    Notifications, NotificationSettings,
     Messages(u64), Seen(u64), Send(u64), DeleteMessage(u64, u64),
     Agents, Teams, Labels, CannedResponses,
     Assign(u64), SetLabels(u64), ToggleStatus(u64),
@@ -59,6 +59,7 @@ impl Resource {
             Self::Search => "search/conversations".into(),
             Self::Inboxes => "inboxes".into(),
             Self::Notifications => "notifications".into(),
+            Self::NotificationSettings => "notification_settings".into(),
             Self::Conversation(id) => format!("conversations/{id}"),
             Self::Contact(id) | Self::RenameContact(id) => format!("contacts/{id}"),
             Self::History(id) => format!("contacts/{id}/conversations"),
