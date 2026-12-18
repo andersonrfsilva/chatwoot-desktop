@@ -19,7 +19,7 @@ Nos nomes abaixo, `<tag>` é a tag da versão, incluindo o `v` inicial.
 | macOS (Intel e Apple Silicon) | Extraia `Chatwoot-Desktop-<tag>-macos-universal.zip`, mova o `.app` para **Aplicativos** e abra-o pelo Finder. |
 | Windows x64 (experimental) | Instale o Microsoft Edge WebView2 Runtime se necessário. Extraia todo o conteúdo de `Chatwoot-Desktop-<tag>-windows-x64.zip` e execute `chatwoot-desktop.exe` na pasta extraída. Se houver `WebView2Loader.dll`, mantenha-a junto do executável. |
 
-Os pacotes não têm assinatura de distribuição nem notarização da Apple. O sistema pode bloquear a abertura. Confira a origem do arquivo e siga a política de segurança da sua organização. Não há atualização automática por padrão. Consulte [todas as versões](https://github.com/andersonrfsilva/chatwoot-desktop/releases) para atualizar manualmente.
+Os pacotes não têm assinatura de distribuição nem notarização da Apple. Cada pacote tem um arquivo `.sha256` ao lado. Baixe os dois na mesma pasta e rode `sha256sum -c <arquivo>.sha256` no Linux, `shasum -a 256 -c <arquivo>.sha256` no macOS, ou compare `Get-FileHash <arquivo>` com o conteúdo do arquivo no PowerShell do Windows. A conferência prova que o download é o arquivo anexado à release, não quem o compilou. O sistema pode bloquear a abertura. Confira a origem do arquivo e siga a política de segurança da sua organização. Não há atualização automática por padrão. Consulte [todas as versões](https://github.com/andersonrfsilva/chatwoot-desktop/releases) para atualizar manualmente.
 
 ![Barra lateral aberta com a conta de demonstração, a navegação e o perfil da agente](screenshots/barra-lateral.webp)
 

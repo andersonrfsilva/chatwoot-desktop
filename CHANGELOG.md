@@ -4,6 +4,10 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 
 ## [Unreleased]
 
+### Added
+
+- Each release package is accompanied by a .sha256 checksum file.
+
 ### Changed
 
 - The queue shows at most 300 conversations; use search, filters or inbox to reach others. Returning to an account restores the position up to that limit.
