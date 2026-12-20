@@ -1,13 +1,16 @@
 use block2::{DynBlock, RcBlock};
 use objc2::{ClassType, define_class, msg_send, rc::Retained, runtime::{Bool, ProtocolObject}};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
-use objc2_user_notifications::{UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+use objc2_user_notifications::{UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
     UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate};
-use std::{cell::OnceCell, collections::HashMap, sync::{LazyLock, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
+    UNNotificationResponse, UNNotificationSetting, UNNotificationSettings, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate};
+use std::{cell::OnceCell, collections::HashMap, ptr::NonNull, sync::{LazyLock, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::sync::oneshot;
 
 static CLICKS: LazyLock<Mutex<HashMap<String, oneshot::Sender<bool>>>> = LazyLock::new(Default::default);
+// The Dock shows the badge count only when the app was authorized to badge.
+const OPTIONS: UNAuthorizationOptions = UNAuthorizationOptions::Alert.union(UNAuthorizationOptions::Sound).union(UNAuthorizationOptions::Badge);
 
 // The center holds a weak reference. Keep the stateless delegate on the app thread.
 thread_local! { static DELEGATE: OnceCell<Retained<Delegate>> = const { OnceCell::new() }; }
@@ -55,6 +58,16 @@ pub(super) fn setup() {
         UNUserNotificationCenter::currentNotificationCenter().setDelegate(Some(ProtocolObject::from_ref(&**delegate)));
     });
     clear();
+    // Installs authorized before 0.3.0 never asked to badge; an authorized app is not prompted again.
+    let upgrade = RcBlock::new(|settings: NonNull<UNNotificationSettings>| {
+        // The framework passes a valid settings object for the duration of the callback.
+        let settings = unsafe { settings.as_ref() };
+        if settings.authorizationStatus() == UNAuthorizationStatus::Authorized && settings.badgeSetting() == UNNotificationSetting::NotSupported {
+            let ignore = RcBlock::new(|_: Bool, _: *mut NSError| {});
+            UNUserNotificationCenter::currentNotificationCenter().requestAuthorizationWithOptions_completionHandler(OPTIONS, &ignore);
+        }
+    });
+    UNUserNotificationCenter::currentNotificationCenter().getNotificationSettingsWithCompletionHandler(&upgrade);
 }
 
 pub(super) fn clear() {
@@ -75,8 +88,7 @@ pub(super) async fn permission() -> bool {
                 let _ = sender.send(granted.as_bool() && error.is_null());
             }
         });
-        UNUserNotificationCenter::currentNotificationCenter().requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+        UNUserNotificationCenter::currentNotificationCenter().requestAuthorizationWithOptions_completionHandler(OPTIONS, &done);
     }
     rx.await.unwrap_or(false)
 }
