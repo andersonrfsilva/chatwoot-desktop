@@ -4,6 +4,10 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+Identical in code to 0.3.0-rc.3.
+
 ### Added
 
 - While alerts are on, the app icon shows how many conversations have an alert not yet read, and on macOS the Dock icon keeps bouncing until the app is opened. Leaving the app with alerts still unread starts the bouncing again. The count clears when each conversation is read in the app or in Chatwoot. Windows has no icon count.
