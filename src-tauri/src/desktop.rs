@@ -12,7 +12,7 @@ use crate::{cable::Cable, conversations::detail_body, messages::Msg, session::{S
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::{HashMap, HashSet, VecDeque}, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent,
+use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, WebviewWindow, WindowEvent,
     menu::{Menu, MenuItem}, tray::TrayIconBuilder};
 use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::watch;
@@ -56,8 +56,8 @@ pub(crate) fn setup(app: &AppHandle, window: &WebviewWindow) {
     #[cfg(target_os = "windows")]
     native::setup(&app.config().identifier);
     let app = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             if let Some(window) = app.get_webview_window("main") {
                 // AppIndicator creation does not prove the Linux shell displays it.
@@ -67,7 +67,26 @@ pub(crate) fn setup(app: &AppHandle, window: &WebviewWindow) {
                 let _ = window.minimize();
             }
         }
+        // macOS stops a critical request once the app is active; ask again on leaving while alerts remain unread.
+        WindowEvent::Focused(false) => {
+            let waiting = app.state::<Mutex<Alerts>>().lock().unwrap().waiting.len();
+            if waiting > 0 { attention(&app); }
+        }
+        _ => {}
     });
+}
+
+// Window calls may wait for the main thread: never make them while holding the Alerts lock.
+fn badge(app: &AppHandle, waiting: usize) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_badge_count((waiting > 0).then_some(waiting as i64));
+    }
+}
+
+fn attention(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(UserAttentionType::Critical));
+    }
 }
 
 pub(crate) fn shutdown(app: &AppHandle) {
@@ -189,11 +208,13 @@ pub struct Alerts {
     source: Source,
     push_flags: Option<HashSet<String>>,
     seen: VecDeque<Key>,
+    // Conversations with a delivered alert not yet read: the Dock badge count.
+    waiting: HashSet<u64>,
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments, reason = "Tauri command arguments mirror the IPC payload")]
-pub async fn configure_alerts(state: State<'_, Sessions>, alerts: State<'_, Mutex<Alerts>>,
+pub async fn configure_alerts(app: AppHandle, state: State<'_, Sessions>, alerts: State<'_, Mutex<Alerts>>,
     generation: u64, enabled: bool, sound: bool, preview: bool, source: Source, conversation_id: Option<u64>) -> Result<(), &'static str> {
     if conversation_id.is_some_and(|id| !valid_id(id)) { return Err("failed"); }
     let scope = state.alert_scope(generation).await?;
@@ -213,10 +234,13 @@ pub async fn configure_alerts(state: State<'_, Sessions>, alerts: State<'_, Mute
     if enabled {
         if alerts.preview && !preview { alerts.enabled = None; }
         alerts.enabled.get_or_insert_with(HashMap::new);
-    } else { alerts.enabled = None; }
+    } else { alerts.enabled = None; alerts.waiting.clear(); }
     alerts.sound = sound;
     alerts.preview = preview;
     alerts.selected = conversation_id;
+    let waiting = alerts.waiting.len();
+    drop(alerts);
+    badge(&app, waiting);
     Ok(())
 }
 
@@ -245,14 +269,23 @@ impl Alerts {
     }
 
     fn visible(&self, id: u64, focused: bool) -> bool { focused && self.selected == Some(id) }
+
+    /// Returns the new badge count when the conversation stopped waiting.
+    fn forget(&mut self, generation: u64, id: u64) -> Option<usize> {
+        (self.generation == generation && self.waiting.remove(&id)).then_some(self.waiting.len())
+    }
 }
 
 pub(crate) fn dismiss(app: &AppHandle, generation: u64, id: u64) {
     let alerts = app.state::<Mutex<Alerts>>();
-    let mut alerts = alerts.lock().unwrap();
-    if alerts.generation == generation && let Some(active) = &mut alerts.enabled {
-        active.remove(&id);
-    }
+    let waiting = {
+        let mut alerts = alerts.lock().unwrap();
+        if alerts.generation == generation && let Some(active) = &mut alerts.enabled {
+            active.remove(&id);
+        }
+        alerts.forget(generation, id)
+    };
+    if let Some(waiting) = waiting { badge(app, waiting); }
 }
 
 fn focused(app: &AppHandle) -> bool {
@@ -337,8 +370,23 @@ fn deliver_alert(app: &AppHandle, target: Open, check_unread: Option<u64>, title
             alerts.sound
         };
         if scope.has_changed().unwrap_or(true) || enabled.has_changed().unwrap_or(true) { return; }
+        let waiting = {
+            let mut alerts = alerts.lock().unwrap();
+            if alerts.generation != target.generation { return; }
+            alerts.waiting.insert(conversation_id);
+            alerts.waiting.len()
+        };
+        badge(&app, waiting);
+        attention(&app);
         let cancel = async { tokio::select! { _ = scope.changed() => (), _ = enabled.changed() => () } };
-        if native::notify(&title, &text, sound, cancel).await && target.authorized(&app, true).await.is_some()
+        let clicked = native::notify(&title, &text, sound, cancel).await;
+        // Read, signed out or alerts turned off. A timeout or click keeps the badge until the conversation is read.
+        if scope.has_changed().unwrap_or(true) || enabled.has_changed().unwrap_or(true) {
+            let waiting = alerts.lock().unwrap().forget(target.generation, conversation_id);
+            if let Some(waiting) = waiting { badge(&app, waiting); }
+            return;
+        }
+        if clicked && target.authorized(&app, true).await.is_some()
             && !scope.has_changed().unwrap_or(true) && !enabled.has_changed().unwrap_or(true) {
             show(&app);
             let _ = app.emit_to("main", "desktop-open", target);
@@ -370,6 +418,16 @@ mod tests {
         assert!(!alerts.visible(3, true));
         alerts.enabled = None;
         assert!(active.has_changed().is_err());
+    }
+
+    #[test]
+    fn desktop_badge_counts_unread_conversations_of_the_current_session() {
+        let mut alerts = Alerts { generation: 3, waiting: HashSet::from([41, 42]), ..Default::default() };
+        assert_eq!(alerts.forget(2, 41), None);
+        assert_eq!(alerts.forget(3, 99), None);
+        assert_eq!(alerts.forget(3, 41), Some(1));
+        assert_eq!(alerts.forget(3, 41), None);
+        assert_eq!(alerts.forget(3, 42), Some(0));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::{http::Resource, session::{Sessions, valid_id}};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::State;
+use tauri::{Manager, State};
 
 type Result<T, E = &'static str> = std::result::Result<T, E>;
 
@@ -219,7 +219,9 @@ pub async fn mark_seen(window: tauri::WebviewWindow, state: State<'_, Sessions>,
     let body = state.resource(generation, Resource::Seen(conversation_id), &[], None, None).await?;
     let id = id(&body["id"])?;
     if id != conversation_id { return Err("failed"); }
-    Ok(Seen { id, unread: body["unread_count"].as_u64().ok_or("failed")? })
+    let unread = body["unread_count"].as_u64().ok_or("failed")?;
+    if unread == 0 { crate::desktop::dismiss(window.app_handle(), generation, id); }
+    Ok(Seen { id, unread })
 }
 
 #[cfg(test)]
