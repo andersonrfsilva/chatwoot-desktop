@@ -4,6 +4,8 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 
 - Each release package is accompanied by a .sha256 checksum file.
