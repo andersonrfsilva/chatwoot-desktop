@@ -7,6 +7,8 @@ const ipc = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: ipc.listen }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke, isTauri: () => true, Channel: class { constructor(public onmessage: unknown) {} } }))
 let app: App | undefined
+// Os testes partem de contas que já passaram pelo primeiro acesso, salvo quando `firstLogin` é ligado.
+let firstLogin = false
 const handlers = new Map<string, (event: { payload: unknown }) => void>()
 const calls = (cmd: string) => ipc.invoke.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args)
 const settle = () => new Promise<void>(done => setTimeout(done, 0))
@@ -29,7 +31,8 @@ async function type(text: string) {
 async function mount(userId = 7, accountId = 4, handle?: (cmd: string) => unknown) {
   if (!app) {
     const storage = new Map<string, string>()
-    vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })
+    const getItem = (key: string) => storage.get(key) ?? (!firstLogin && key.includes(':alerts-asked:') ? '1' : null)
+    vi.stubGlobal('localStorage', { getItem, setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })
   }
   ipc.listen.mockImplementation(async (name, listener) => {
     handlers.set(name, listener)
@@ -70,6 +73,7 @@ afterEach(() => {
   document.body.replaceChildren()
   app = undefined
   handlers.clear()
+  firstLogin = false
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
@@ -85,7 +89,35 @@ test('somente a edição fixa restaura alertas do formato anterior sem ativar pr
 })
 
 
-test('permissão apenas por gesto, negação não habilita nem revela conteúdo', async () => {
+test('primeiro acesso pede permissão uma vez e liga alertas sem som nem prévia', async () => {
+  firstLogin = true
+  await mount()
+  expect(calls('enable_alerts')).toHaveLength(1)
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, sound: false, preview: false, source: 'both' })
+  app!.unmount()
+  await mount()
+  expect(calls('enable_alerts')).toHaveLength(1)
+  expect(calls('configure_alerts').at(-1)).toMatchObject({ enabled: true, sound: false, preview: false })
+  app!.unmount()
+  await mount(7, 3)
+  expect(calls('enable_alerts')).toHaveLength(2)
+})
+
+test('recusa no primeiro acesso mantém alertas desligados e não repete o pedido', async () => {
+  firstLogin = true
+  await mount(7, 4, cmd => cmd === 'enable_alerts' ? Promise.reject('negado') : undefined)
+  expect(calls('enable_alerts')).toHaveLength(1)
+  expect(calls('configure_alerts').every(item => !item.enabled && !item.preview)).toBe(true)
+  await click('Configurações')
+  expect(check(0).checked).toBe(false)
+  expect(check(0).disabled).toBe(false)
+  expect(dialog().textContent).toContain('Permissão negada')
+  app!.unmount()
+  await mount(7, 4, cmd => cmd === 'enable_alerts' ? Promise.reject('negado') : undefined)
+  expect(calls('enable_alerts')).toHaveLength(1)
+})
+
+test('fora do primeiro acesso, permissão apenas por gesto; negação não habilita nem revela conteúdo', async () => {
   await mount(7, 4, cmd => cmd === 'enable_alerts' ? Promise.reject('negado') : undefined)
   await click('Configurações')
   expect(calls('enable_alerts')).toEqual([])

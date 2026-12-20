@@ -7,6 +7,7 @@ All notable changes to Chatwoot Desktop are recorded here. Versions follow [Sema
 ### Added
 
 - Each release package is accompanied by a .sha256 checksum file.
+- On an account's first sign-in the app asks the system for notification permission once and, if granted, turns on alerts without sound or content preview. On macOS this also makes the app appear in System Settings → Notifications.
 
 ### Changed
 

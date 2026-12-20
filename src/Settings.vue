@@ -2,13 +2,14 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { desktopApi, type AlertPrefs, type AlertSource, type Session, type UpdateStatus } from './api'
-import { scopedKey } from './preferences'
+import { readPreference, savePreference, scopedKey } from './preferences'
 
 defineOptions({ name: 'DesktopSettings' })
 const props = defineProps<{ session: Session; conversationId: number | null; busy: boolean }>()
 const emit = defineEmits<{ open: [number]; installing: [boolean]; expired: []; forbidden: [number] }>()
 const { generation, userId, accountId } = props.session
 const key = scopedKey(`sac:alerts:${userId}:${accountId}`)
+const asked = scopedKey(`sac:alerts-asked:${userId}:${accountId}`)
 const sources: Record<AlertSource, string> = {
   messages: 'Toda mensagem recebida',
   personal: 'Avisos do Chatwoot (atribuição, menção, SLA, conforme suas preferências no Chatwoot)',
@@ -31,8 +32,10 @@ onBeforeUnmount(() => {
   for (const stop of listeners) stop()
 })
 
+let firstLogin = false
 try {
   const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+  firstLogin = saved === null && !readPreference(asked)
   // Preferências anteriores à escolha de origem mantêm o aviso de toda mensagem recebida.
   const source: AlertSource = Object.hasOwn(sources, saved?.source) ? saved.source : 'messages'
   if (saved?.enabled === true) prefs.value = { enabled: true, sound: saved.sound === true, preview: saved.preview === true, source }
@@ -52,6 +55,7 @@ function configure() {
   return applied
 }
 function save() {
+  savePreference(asked, '1')
   try {
     localStorage.removeItem(key)
     if (prefs.value.enabled) localStorage.setItem(key, JSON.stringify(prefs.value))
@@ -59,6 +63,21 @@ function save() {
 }
 watch(() => props.conversationId, () => { if (prefs.value.enabled) void configure() })
 void configure()
+
+// No primeiro acesso desta conta, pedir a permissão do sistema uma única vez; o macOS só lista o app depois do pedido.
+async function offer() {
+  savePreference(asked, '1')
+  changing.value = true
+  try {
+    await desktopApi.permit()
+    if (disposed || prefs.value.enabled) return
+    prefs.value = { enabled: true, sound: false, preview: false, source: 'both' }
+    save()
+    await configure()
+  } catch { alertError.value = 'Permissão negada ou indisponível. Confira os alertas nas configurações do sistema.' }
+  finally { changing.value = false }
+}
+if (firstLogin) void offer()
 
 async function toggle(option: Exclude<keyof AlertPrefs, 'source'>) {
   if (changing.value) return
