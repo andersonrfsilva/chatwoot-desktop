@@ -208,8 +208,9 @@ pub struct Alerts {
     source: Source,
     push_flags: Option<HashSet<String>>,
     seen: VecDeque<Key>,
-    // Conversations with a delivered alert not yet read: the Dock badge count.
-    waiting: HashSet<u64>,
+    // Conversations with a delivered alert not yet read (the Dock badge count), each with its latest delivery.
+    waiting: HashMap<u64, u64>,
+    deliveries: u64,
 }
 
 #[tauri::command]
@@ -270,9 +271,19 @@ impl Alerts {
 
     fn visible(&self, id: u64, focused: bool) -> bool { focused && self.selected == Some(id) }
 
-    /// Returns the new badge count when the conversation stopped waiting.
-    fn forget(&mut self, generation: u64, id: u64) -> Option<usize> {
-        (self.generation == generation && self.waiting.remove(&id)).then_some(self.waiting.len())
+    /// Returns the delivery token and the new badge count.
+    fn wait(&mut self, generation: u64, id: u64) -> Option<(u64, usize)> {
+        if self.generation != generation { return None; }
+        self.deliveries += 1;
+        self.waiting.insert(id, self.deliveries);
+        Some((self.deliveries, self.waiting.len()))
+    }
+
+    /// Returns the new badge count when the conversation stopped waiting. With a token, only that
+    /// delivery is cleared, so an ended delivery cannot clear a newer alert for the same conversation.
+    fn forget(&mut self, generation: u64, id: u64, delivery: Option<u64>) -> Option<usize> {
+        if self.generation != generation || delivery.is_some_and(|token| self.waiting.get(&id) != Some(&token)) { return None; }
+        self.waiting.remove(&id).map(|_| self.waiting.len())
     }
 }
 
@@ -283,7 +294,7 @@ pub(crate) fn dismiss(app: &AppHandle, generation: u64, id: u64) {
         if alerts.generation == generation && let Some(active) = &mut alerts.enabled {
             active.remove(&id);
         }
-        alerts.forget(generation, id)
+        alerts.forget(generation, id, None)
     };
     if let Some(waiting) = waiting { badge(app, waiting); }
 }
@@ -370,19 +381,14 @@ fn deliver_alert(app: &AppHandle, target: Open, check_unread: Option<u64>, title
             alerts.sound
         };
         if scope.has_changed().unwrap_or(true) || enabled.has_changed().unwrap_or(true) { return; }
-        let waiting = {
-            let mut alerts = alerts.lock().unwrap();
-            if alerts.generation != target.generation { return; }
-            alerts.waiting.insert(conversation_id);
-            alerts.waiting.len()
-        };
+        let Some((delivery, waiting)) = alerts.lock().unwrap().wait(target.generation, conversation_id) else { return };
         badge(&app, waiting);
         attention(&app);
         let cancel = async { tokio::select! { _ = scope.changed() => (), _ = enabled.changed() => () } };
         let clicked = native::notify(&title, &text, sound, cancel).await;
         // Read, signed out or alerts turned off. A timeout or click keeps the badge until the conversation is read.
         if scope.has_changed().unwrap_or(true) || enabled.has_changed().unwrap_or(true) {
-            let waiting = alerts.lock().unwrap().forget(target.generation, conversation_id);
+            let waiting = alerts.lock().unwrap().forget(target.generation, conversation_id, Some(delivery));
             if let Some(waiting) = waiting { badge(&app, waiting); }
             return;
         }
@@ -422,12 +428,19 @@ mod tests {
 
     #[test]
     fn desktop_badge_counts_unread_conversations_of_the_current_session() {
-        let mut alerts = Alerts { generation: 3, waiting: HashSet::from([41, 42]), ..Default::default() };
-        assert_eq!(alerts.forget(2, 41), None);
-        assert_eq!(alerts.forget(3, 99), None);
-        assert_eq!(alerts.forget(3, 41), Some(1));
-        assert_eq!(alerts.forget(3, 41), None);
-        assert_eq!(alerts.forget(3, 42), Some(0));
+        let mut alerts = Alerts { generation: 3, ..Default::default() };
+        assert_eq!(alerts.wait(2, 41), None);
+        let (old, _) = alerts.wait(3, 41).unwrap();
+        assert_eq!(alerts.wait(3, 42).map(|(_, n)| n), Some(2));
+        assert_eq!(alerts.forget(2, 41, None), None);
+        assert_eq!(alerts.forget(3, 99, None), None);
+        // Dismiss, then a replacement alert arrives before the old delivery task exits.
+        assert_eq!(alerts.forget(3, 41, None), Some(1));
+        let (new, _) = alerts.wait(3, 41).unwrap();
+        assert_eq!(alerts.forget(3, 41, Some(old)), None);
+        assert_eq!(alerts.waiting.len(), 2);
+        assert_eq!(alerts.forget(3, 41, Some(new)), Some(1));
+        assert_eq!(alerts.forget(3, 42, None), Some(0));
     }
 
     #[test]
